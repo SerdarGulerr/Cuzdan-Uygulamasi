@@ -1954,6 +1954,7 @@ function renderAccountsView() {
       const periodData = calculateCreditCardPeriodDebt(acc.id, acc.billingDay || 15);
       const periodDebt = periodData ? periodData.netDebt : 0;
       const futureSpent = periodData ? periodData.futureSpent : 0;
+      const isCustomPeriod = !!(acc.isCustomPeriod && acc.customPeriodStart && acc.customPeriodEnd);
       let rangeText = periodData ? formatCreditCardPeriodRange(periodData.startDate, periodData.endDate) : '';
       const notifDetails = typeof getCreditCardNotificationDetails === 'function'
         ? getCreditCardNotificationDetails(acc)

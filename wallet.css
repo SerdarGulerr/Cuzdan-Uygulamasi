@@ -7637,8 +7637,8 @@
   border-radius: 9px !important;
 }
 
-/* Analiz Sayfası Temiz & Düzenli Grid Yapısı */
-#subView_stats {
+/* Analiz Sayfası Temiz & Düzenli Grid Yapısı (Sadece aktifken görünür!) */
+#subView_stats.active {
   display: flex;
   flex-direction: column;
   gap: 12px;
