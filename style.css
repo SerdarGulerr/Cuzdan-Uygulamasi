@@ -1435,7 +1435,342 @@ select option,
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   overflow-x: clip;
   box-sizing: border-box;
+}
+
+/* ===================================================
+   KOMPAKT TİPOGRAFİ, BUTONLAR & AYARLAR AKORDİYONU
+   (Note 10+ Dengeli Ölçekleme + Yüksek Kontrast)
+   =================================================== */
+.app-container {
+  gap: 14px;
+}
+
+.app-header,
+.wallet-header,
+.page-top-nav {
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-bottom: 8px;
+}
+
+.btn-drawer-toggle,
+.icon-btn {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  border-radius: 10px;
+}
+
+.brand h1 {
+  font-size: 1.08rem;
+}
+
+.brand .subtitle {
+  font-size: 0.74rem;
+}
+
+.logo-box {
+  width: 34px;
+  height: 34px;
+}
+
+/* Yatırım Modülü Kompakt Kart & Buton Ölçeklemesi */
+.hero-card {
+  padding: 15px 16px;
+  border-radius: 18px;
+}
+
+.hero-amount {
+  font-size: 1.85rem;
+}
+
+.hero-subtitle {
+  font-size: 0.78rem;
+}
+
+.hero-growth-badge {
+  font-size: 0.80rem;
+  padding: 5px 10px;
+}
+
+.hero-footer-stats .stat-name {
+  font-size: 0.74rem;
+}
+
+.hero-footer-stats .stat-val {
+  font-size: 0.94rem;
+}
+
+.rate-badge,
+.badge-status {
+  font-size: 0.76rem;
+  padding: 4px 9px;
+}
+
+.action-bar {
+  gap: 8px;
+}
+
+.action-btn {
+  padding: 10px 8px;
+  min-height: 44px;
+  border-radius: 13px;
+  gap: 5px;
+}
+
+.action-btn span {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.action-btn .btn-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.section-header h2 {
+  font-size: 0.98rem;
+}
+
+.member-card {
+  padding: 12px 14px;
+  border-radius: 14px;
+}
+
+.member-name {
+  font-size: 0.92rem;
+}
+
+.member-balance {
+  font-size: 1.02rem;
+}
+
+.member-meta,
+.member-profit {
+  font-size: 0.78rem;
+}
+
+/* Modal Butonları ve Form Elemanları Kompakt */
+.btn-submit,
+.btn-cancel,
+.btn-secondary-full,
+.btn-danger-outline {
+  min-height: 42px;
+  padding: 9px 14px;
+  font-size: 0.84rem;
+  border-radius: 10px;
+}
+
+.btn-small {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.80rem;
+}
+
+/* ===================================================
+   AYARLAR AKORDİYON DÜZENİ
+   =================================================== */
+.settings-accordion-group {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 13px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.settings-accordion-group.open {
+  border-color: rgba(59, 130, 246, 0.35);
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.settings-accordion-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-height: 48px;
+}
+
+.settings-accordion-btn:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.settings-acc-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.settings-acc-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+
+.settings-acc-icon.acc-amber {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.settings-acc-icon.acc-blue {
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.settings-acc-icon.acc-emerald {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.settings-acc-icon.acc-purple {
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(168, 85, 247, 0.3);
+}
+
+.settings-acc-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-acc-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.settings-acc-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-acc-chevron {
+  font-size: 1rem;
+  color: var(--text-muted);
+  transition: transform 0.22s ease;
+  flex-shrink: 0;
+}
+
+.settings-accordion-group.open .settings-acc-chevron {
+  transform: rotate(180deg);
+  color: #60a5fa;
+}
+
+.settings-accordion-body {
+  display: none;
+  padding: 0 12px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.settings-accordion-group.open .settings-accordion-body {
+  display: block;
+  padding-top: 12px;
+}
+
+/* ===================================================
+   BORDRO ÇİZGİ GRAFİKLERİ
+   =================================================== */
+.bordro-charts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.bordro-chart-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: var(--shadow-card);
+}
+
+.bordro-chart-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.bordro-chart-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #f8fafc;
+  margin: 0;
+}
+
+.bordro-chart-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin: 2px 0 0 0;
+}
+
+.bordro-chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.b-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.b-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.b-legend-dot.dot-brut {
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+}
+
+.b-legend-dot.dot-net {
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.5);
+}
+
+.bordro-chart-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 220px;
+}
+
+.bordro-chart-canvas-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
 }

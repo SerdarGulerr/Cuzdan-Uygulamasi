@@ -7536,3 +7536,182 @@
   vertical-align: middle;
 }
 
+/* ===================================================
+   CÜZDAN, HESAPLAR & ANALİZ KOMPAKT DÜZEN İYİLEŞTİRMELERİ
+   =================================================== */
+
+/* Cüzdan Genel Kompakt Ölçekleme */
+.month-selector-bar {
+  padding: 8px 10px;
+}
+
+.current-month-title {
+  font-size: 0.96rem;
+}
+
+.current-month-sub {
+  font-size: 0.72rem;
+}
+
+.month-nav-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+}
+
+.wallet-summary-card {
+  padding: 10px 8px;
+}
+
+.wallet-summary-card .sum-label {
+  font-size: 0.72rem;
+}
+
+.wallet-summary-card .sum-amount {
+  font-size: 0.90rem;
+}
+
+.wallet-nav-btn {
+  padding: 7px 6px;
+  font-size: 0.76rem;
+  min-height: 42px;
+}
+
+.wallet-fab {
+  width: 50px;
+  height: 50px;
+}
+
+/* Hesaplar Sayfası Kompakt Kart & Buton Ölçeklemesi */
+.accounts-summary-banner,
+.net-worth-card {
+  padding: 13px 14px;
+  border-radius: 15px;
+}
+
+.accounts-list-section-title,
+.account-group-header {
+  font-size: 0.80rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin: 10px 0 6px 2px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.account-card,
+.wallet-account-card {
+  padding: 11px 13px !important;
+  border-radius: 14px !important;
+  gap: 8px !important;
+}
+
+.account-card-name,
+.acc-name {
+  font-size: 0.88rem !important;
+  font-weight: 700 !important;
+}
+
+.account-card-balance,
+.acc-balance {
+  font-size: 0.94rem !important;
+  font-weight: 800 !important;
+}
+
+.account-card-type,
+.acc-type-badge,
+.account-cutoff-pill,
+.acc-cutoff-info {
+  font-size: 0.72rem !important;
+  padding: 2px 7px !important;
+}
+
+.account-card-actions button,
+.acc-card-actions button,
+.btn-pay-card-debt,
+.btn-account-action {
+  min-height: 38px !important;
+  padding: 6px 11px !important;
+  font-size: 0.80rem !important;
+  border-radius: 9px !important;
+}
+
+/* Analiz Sayfası Temiz & Düzenli Grid Yapısı */
+#subView_stats {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#subView_stats .stats-filter-card,
+#subView_stats .stats-controls-bar,
+#subView_stats .stats-card,
+#subView_stats .stats-section-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 15px;
+  padding: 12px 13px;
+  margin-bottom: 0;
+}
+
+#subView_stats .stats-type-toggle,
+#subView_stats .segmented-control {
+  gap: 6px;
+}
+
+#subView_stats .segment-opt-btn,
+#subView_stats button {
+  font-size: 0.80rem;
+  min-height: 38px;
+}
+
+#subView_stats .stat-cat-row,
+#subView_stats .stats-category-item {
+  padding: 9px 11px;
+  border-radius: 11px;
+  gap: 8px;
+}
+
+#subView_stats .stat-cat-name {
+  font-size: 0.84rem;
+}
+
+#subView_stats .stat-cat-amount {
+  font-size: 0.86rem;
+}
+
+#subView_stats .stat-cat-percent {
+  font-size: 0.74rem;
+}
+
+
+/* .wacc-card (Hesaplar Sayfası Kartları) Kompakt Ölçekleme */
+.wacc-card {
+  padding: 11px 13px !important;
+  border-radius: 14px !important;
+  gap: 8px !important;
+}
+.wacc-card .wacc-icon {
+  width: 36px !important;
+  height: 36px !important;
+  font-size: 1.15rem !important;
+}
+.wacc-card .wacc-name {
+  font-size: 0.88rem !important;
+}
+.wacc-card .wacc-type {
+  font-size: 0.72rem !important;
+}
+.wacc-card .wacc-balance,
+.wacc-card .wacc-debt-val {
+  font-size: 0.94rem !important;
+}
+.wacc-card .wacc-actions button,
+.wacc-card .btn-wacc-pay,
+.wacc-card .btn-wacc-edit {
+  min-height: 36px !important;
+  padding: 6px 10px !important;
+  font-size: 0.78rem !important;
+  border-radius: 8px !important;
+}

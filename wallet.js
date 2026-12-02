@@ -191,6 +191,11 @@ function loadWalletState() {
     if (typeof normalizeCreditCardPaymentPeriods === 'function') {
       normalizeCreditCardPaymentPeriods();
     }
+
+    // Kredi kartı bakiyelerini hareketlere göre otomatik eşitle
+    if (typeof autoSyncCreditCardBalances === 'function') {
+      autoSyncCreditCardBalances(true);
+    }
   } catch (e) {
     console.error('Cüzdan verisi yüklenemedi:', e);
     walletState = JSON.parse(JSON.stringify(DEFAULT_WALLET_STATE));
@@ -1939,16 +1944,17 @@ function renderAccountsView() {
     <div class="accounts-grid">
   `;
 
-  walletState.accounts.forEach(acc => {
+  const orderedAccounts = [
+    ...walletState.accounts.filter(a => a.type !== 'credit'),
+    ...walletState.accounts.filter(a => a.type === 'credit')
+  ];
+
+  orderedAccounts.forEach(acc => {
     if (acc.type === 'credit') {
       const periodData = calculateCreditCardPeriodDebt(acc.id, acc.billingDay || 15);
       const periodDebt = periodData ? periodData.netDebt : 0;
       const futureSpent = periodData ? periodData.futureSpent : 0;
-      const isCustomPeriod = !!(acc.isCustomPeriod && acc.customPeriodStart && acc.customPeriodEnd);
       let rangeText = periodData ? formatCreditCardPeriodRange(periodData.startDate, periodData.endDate) : '';
-      if (isCustomPeriod && rangeText) {
-        rangeText += ' (Revize)';
-      }
       const notifDetails = typeof getCreditCardNotificationDetails === 'function'
         ? getCreditCardNotificationDetails(acc)
         : null;
@@ -2809,30 +2815,51 @@ function getAccountMovementStats(accId) {
   };
 }
 
-// Kredi kartlarında vadesi gelmemiş (gelecek tarihli) taksitlerin kart bakiyesini haksız yere eksiye düşürmesini önleyen uzlaştırma
-function autoReconcileCreditCardFutureInstallments() {
-  if (!walletState || !walletState.accounts) return;
+// Tek bir kredi kartı hesabının bakiyesini kayıtlı hareketlerine göre otomatik eşitler
+function syncCreditCardBalance(accId) {
+  if (!accId || !walletState || !Array.isArray(walletState.accounts)) return false;
+  const acc = walletState.accounts.find(a => a.id === accId);
+  if (!acc || acc.type !== 'credit') return false;
+
+  const stats = getAccountMovementStats(acc.id);
+  const netDebt = Math.max(0, Math.round((stats.totalOut - stats.totalIn) * 100) / 100);
+  const expectedBalance = netDebt === 0 ? 0 : -netDebt;
+
+  if (Math.round((Number(acc.balance) || 0) * 100) !== Math.round(expectedBalance * 100)) {
+    acc.balance = expectedBalance;
+    return true;
+  }
+  return false;
+}
+
+// Tüm kredi kartı hesaplarının bakiyelerini hareketlerine göre otomatik eşitler
+function autoSyncCreditCardBalances(saveIfChanged = false) {
+  if (!walletState || !Array.isArray(walletState.accounts)) return false;
   let hasChanged = false;
+
   walletState.accounts.forEach(acc => {
     if (acc.type === 'credit') {
       const stats = getAccountMovementStats(acc.id);
-      // Eğer bu kartta bugünden sonraki tarihlere ait vadesi gelmemiş taksitler varsa
-      if (stats.futureOut > 0) {
-        // Kart hareketlerinin bugüne kadarki gerçek net borcu:
-        const currentRealNetDebt = Math.max(0, Math.round((stats.totalOut - stats.totalIn) * 100) / 100);
-        const expectedMinBalance = currentRealNetDebt === 0 ? 0 : -currentRealNetDebt;
-        // Eğer kayıtlı bakiye, gelecek taksitler peşinen düşüldüğü için daha fazla eksideyse düzelt:
-        if (acc.balance < expectedMinBalance) {
-          acc.balance = expectedMinBalance;
+      if (stats.txCount > 0) {
+        const netDebt = Math.max(0, Math.round((stats.totalOut - stats.totalIn) * 100) / 100);
+        const expectedBalance = netDebt === 0 ? 0 : -netDebt;
+        if (Math.round((Number(acc.balance) || 0) * 100) !== Math.round(expectedBalance * 100)) {
+          acc.balance = expectedBalance;
           hasChanged = true;
         }
       }
     }
   });
 
-  if (hasChanged) {
+  if (hasChanged && saveIfChanged) {
     saveWalletState();
   }
+  return hasChanged;
+}
+
+// Kredi kartlarında bakiyeyi hareketlere göre otomatik uzlaştırma (geriye dönük uyumluluk)
+function autoReconcileCreditCardFutureInstallments() {
+  autoSyncCreditCardBalances(true);
 }
 
 function openAccountDetailModal(accId, filterType = 'all') {
@@ -3863,9 +3890,7 @@ function getCreditCardPeriods(cardAcc, referenceDateStr) {
       tag = ' ⏳ Güncel Dönem (Açık)';
     }
 
-    p.label = p.isCustom
-      ? `✏️ ${p.rangeText} (Revize)${tag}`
-      : `${p.rangeText}${tag}`;
+    p.label = `${p.rangeText}${tag}`;
   });
 
   return {
@@ -4247,7 +4272,7 @@ function onPayCardReviseDateChange() {
   periodObj.cutoffDate = endDate;
   periodObj.isCustom = true;
   periodObj.rangeText = formatCreditCardPeriodRange(startDate, endDate);
-  periodObj.label = `✏️ ${periodObj.rangeText} (Revize)`;
+  periodObj.label = periodObj.rangeText;
 
   // Dropdown seçeneğinin metnini güncelle
   if (selectPeriod) {
@@ -4669,6 +4694,10 @@ function handlePayCreditCardSubmit(e) {
   // 3. İşlemi ekle ve tarihe göre sırala
   walletState.transactions.push(newTx);
   walletState.transactions.sort(compareWalletTx);
+
+  // Kredi kartı bakiyelerini hareketlere göre otomatik eşitle
+  syncCreditCardBalance(targetCardId);
+  syncCreditCardBalance(sourceAccountId);
 
   // 4. Durumu kaydet ve arayüzü güncelle
   saveWalletState();
@@ -5848,7 +5877,9 @@ function handleWalletTxSubmit(e) {
     }
 
     // 1. Önceki işlemin hesap bakiyeleri üzerindeki etkisini geri al
-    const oldFromAcc = walletState.accounts.find(a => a.id === tx.fromAccountId);
+    const oldFromAccountId = tx.fromAccountId;
+    const oldToAccountId = tx.toAccountId;
+    const oldFromAcc = walletState.accounts.find(a => a.id === oldFromAccountId);
     if (oldFromAcc) {
       if (tx.type === 'expense' || tx.type === 'transfer') {
         oldFromAcc.balance += tx.amount;
@@ -5910,6 +5941,12 @@ function handleWalletTxSubmit(e) {
 
     // Tarihe ve saate göre sırala
     walletState.transactions.sort(compareWalletTx);
+
+    // Etkilenen kredi kartı bakiyelerini hareketlere göre otomatik eşitle
+    syncCreditCardBalance(oldFromAccountId);
+    syncCreditCardBalance(oldToAccountId);
+    syncCreditCardBalance(fromAccountId);
+    syncCreditCardBalance(toAccountId);
 
     editingWalletTxId = null;
     const oldBanner = document.getElementById('walletTxEditInstallmentBanner');
@@ -6050,6 +6087,10 @@ function handleWalletTxSubmit(e) {
     walletState.transactions.sort(compareWalletTx);
   }
 
+  // Kredi kartı bakiyelerini hareketlere göre otomatik eşitle
+  syncCreditCardBalance(fromAccountId);
+  if (toAccountId) syncCreditCardBalance(toAccountId);
+
   saveWalletState();
   renderWalletUI();
   refreshAccountDetailModal();
@@ -6146,6 +6187,10 @@ function executeDeleteTx(txId, mode) {
       walletState.transactions.splice(idx, 1);
     }
   }
+
+  // Etkilenen kredi kartı bakiyelerini hareketlere göre otomatik eşitle
+  syncCreditCardBalance(tx.fromAccountId);
+  if (tx.toAccountId) syncCreditCardBalance(tx.toAccountId);
 
   saveWalletState();
   renderWalletUI();
@@ -7299,11 +7344,13 @@ function renderBordroModule() {
   renderBordroTableBody(months);
   renderBordroSummaryCards();
   updateBordroRowVisibilityBadge();
+  renderBordroCharts();
 }
 
 function populateBordroYearSelects(months) {
   const jumpSelect = document.getElementById('selectBordroYearJump');
   const filterSelect = document.getElementById('selectBordroFilterYear');
+  const chartYearSelect = document.getElementById('selectBordroMonthlyChartYear');
 
   const currentYear = new Date().getFullYear();
   const years = Array.from(new Set(months.map(m => m.year))).sort((a, b) => b - a);
@@ -7317,6 +7364,14 @@ function populateBordroYearSelects(months) {
   if (filterSelect) {
     filterSelect.innerHTML = years.map(y => `
       <option value="${y}" ${y === selectedSummaryYear ? 'selected' : ''}>${y}</option>
+    `).join('');
+  }
+
+  if (chartYearSelect) {
+    const prevVal = parseInt(chartYearSelect.value, 10);
+    const chosenYear = years.includes(prevVal) ? prevVal : (years.includes(currentYear) ? currentYear : years[0]);
+    chartYearSelect.innerHTML = years.map(y => `
+      <option value="${y}" ${y === chosenYear ? 'selected' : ''}>${y}</option>
     `).join('');
   }
 }
@@ -7998,3 +8053,216 @@ function resetBordroRowsVisibility() {
 
 
 
+
+
+// -------------------------------------------------------------------------
+// BORDRO ÇİZGİ GRAFİKLERİ (AYLIK & YILLIK BRÜT / NET)
+// -------------------------------------------------------------------------
+function formatBordroAxisShort(val) {
+  const abs = Math.abs(val);
+  if (abs >= 1000000) {
+    return (val / 1000000).toFixed(abs >= 10000000 ? 1 : 2).replace('.', ',') + 'M';
+  }
+  if (abs >= 1000) {
+    return (val / 1000).toFixed(abs >= 100000 ? 0 : 1).replace('.', ',') + 'K';
+  }
+  return Math.round(val).toString();
+}
+
+function drawBordroDualLineChart(canvasId, tooltipId, labels, brutData, netData) {
+  const canvas = document.getElementById(canvasId);
+  const tooltip = document.getElementById(tooltipId);
+  if (!canvas) return;
+
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const width = Math.max(280, rect.width || 340);
+  const height = Math.max(190, rect.height || 220);
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  canvas.style.width = width + 'px';
+  canvas.style.height = height + 'px';
+
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, width, height);
+
+  const padLeft = 44;
+  const padRight = 14;
+  const padTop = 16;
+  const padBottom = 28;
+  const chartW = width - padLeft - padRight;
+  const chartH = height - padTop - padBottom;
+
+  const allVals = [...brutData, ...netData].filter(v => isFinite(v));
+  const rawMax = allVals.length ? Math.max(...allVals, 0) : 0;
+  const maxVal = rawMax > 0 ? rawMax * 1.12 : 10000;
+  const minVal = 0;
+
+  // Yatay ızgara çizgileri ve Y ekseni
+  const gridSteps = 4;
+  ctx.font = '600 10px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+
+  for (let i = 0; i <= gridSteps; i++) {
+    const ratio = i / gridSteps;
+    const y = padTop + chartH - ratio * chartH;
+    const val = minVal + ratio * (maxVal - minVal);
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, y);
+    ctx.lineTo(width - padRight, y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(formatBordroAxisShort(val), padLeft - 6, y);
+  }
+
+  const count = labels.length;
+  if (count === 0) return;
+
+  const getX = (idx) => count === 1 ? padLeft + chartW / 2 : padLeft + (idx / (count - 1)) * chartW;
+  const getY = (val) => padTop + chartH - ((Math.max(0, val) - minVal) / (maxVal - minVal)) * chartH;
+
+  // X ekseni etiketleri
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#94a3b8';
+  const stepLabel = count > 8 ? 2 : 1;
+  labels.forEach((lbl, idx) => {
+    if (idx % stepLabel === 0 || idx === count - 1) {
+      ctx.fillText(lbl, getX(idx), height - padBottom + 8);
+    }
+  });
+
+  // Çizgi çizim yardımcısı
+  const drawSeries = (data, strokeColor, fillTop, fillBottom) => {
+    const pts = data.map((v, i) => ({ x: getX(i), y: getY(v), val: v }));
+
+    // Alan dolgusu
+    const grad = ctx.createLinearGradient(0, padTop, 0, padTop + chartH);
+    grad.addColorStop(0, fillTop);
+    grad.addColorStop(1, fillBottom);
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, padTop + chartH);
+    pts.forEach(p => ctx.lineTo(p.x, p.y));
+    ctx.lineTo(pts[pts.length - 1].x, padTop + chartH);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Çizgi
+    ctx.beginPath();
+    pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Noktalar
+    pts.forEach(p => {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#0d1527';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = strokeColor;
+      ctx.stroke();
+    });
+  };
+
+  drawSeries(brutData, '#38bdf8', 'rgba(56, 189, 248, 0.20)', 'rgba(56, 189, 248, 0.0)');
+  drawSeries(netData, '#10b981', 'rgba(16, 185, 129, 0.22)', 'rgba(16, 185, 129, 0.0)');
+
+  // Dokunma / Hover Tooltip
+  const handlePointer = (clientX) => {
+    if (!tooltip) return;
+    const cRect = canvas.getBoundingClientRect();
+    const relX = clientX - cRect.left;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < count; i++) {
+      const dist = Math.abs(getX(i) - relX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    const bVal = brutData[bestIdx] || 0;
+    const nVal = netData[bestIdx] || 0;
+    tooltip.innerHTML = `
+      <div style="font-weight:800; color:#fff; margin-bottom:3px;">${labels[bestIdx]}</div>
+      <div style="color:#38bdf8; font-weight:700;">Brüt: ${formatWalletTL(bVal)}</div>
+      <div style="color:#34d399; font-weight:700;">Net: ${formatWalletTL(nVal)}</div>
+    `;
+    tooltip.style.display = 'block';
+    const px = getX(bestIdx);
+    const leftPos = Math.min(Math.max(px - 60, 6), width - 148);
+    tooltip.style.left = leftPos + 'px';
+    tooltip.style.top = '8px';
+  };
+
+  canvas.onmousemove = (e) => handlePointer(e.clientX);
+  canvas.ontouchstart = (e) => {
+    if (e.touches && e.touches[0]) handlePointer(e.touches[0].clientX);
+  };
+  canvas.onmouseleave = () => {
+    if (tooltip) tooltip.style.display = 'none';
+  };
+}
+
+function renderBordroCharts() {
+  if (!bordroState || !bordroState.periods) return;
+
+  // 1. Grafik: Seçilen Yıla Göre Aylık Brüt ve Net Maaş
+  const yearSelect = document.getElementById('selectBordroMonthlyChartYear');
+  const selectedYear = yearSelect ? parseInt(yearSelect.value, 10) : new Date().getFullYear();
+  const shortMonths = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+  const monthlyBrut = [];
+  const monthlyNet = [];
+
+  for (let m = 1; m <= 12; m++) {
+    const key = `${selectedYear}-${String(m).padStart(2, '0')}`;
+    const p = bordroState.periods[key] || {};
+    monthlyBrut.push(Math.round((Number(p.brutUcret) || 0) * 100) / 100);
+    monthlyNet.push(Math.round((Number(p.netOdenen) || 0) * 100) / 100);
+  }
+
+  drawBordroDualLineChart(
+    'bordroMonthlyChartCanvas',
+    'bordroMonthlyChartTooltip',
+    shortMonths,
+    monthlyBrut,
+    monthlyNet
+  );
+
+  // 2. Grafik: Yıllara Göre Toplam Brüt ve Net Maaş Değişimi
+  const yearTotals = {};
+  Object.keys(bordroState.periods).forEach(key => {
+    const y = parseInt(key.split('-')[0], 10);
+    if (!y || isNaN(y)) return;
+    if (!yearTotals[y]) yearTotals[y] = { brut: 0, net: 0 };
+    const p = bordroState.periods[key] || {};
+    yearTotals[y].brut += Number(p.brutUcret) || 0;
+    yearTotals[y].net += Number(p.netOdenen) || 0;
+  });
+
+  const sortedYears = Object.keys(yearTotals).map(Number).sort((a, b) => a - b);
+  const yearlyLabels = sortedYears.map(String);
+  const yearlyBrut = sortedYears.map(y => Math.round(yearTotals[y].brut * 100) / 100);
+  const yearlyNet = sortedYears.map(y => Math.round(yearTotals[y].net * 100) / 100);
+
+  drawBordroDualLineChart(
+    'bordroYearlyChartCanvas',
+    'bordroYearlyChartTooltip',
+    yearlyLabels,
+    yearlyBrut,
+    yearlyNet
+  );
+}
+window.renderBordroCharts = renderBordroCharts;

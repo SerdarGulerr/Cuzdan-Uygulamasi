@@ -991,6 +991,9 @@ function openAppSettingsWithNotifSection() {
   if (typeof openAppSettings === 'function') {
     openAppSettings();
   }
+  if (typeof toggleSettingsAccordion === 'function') {
+    toggleSettingsAccordion('settingsAccNotif', true);
+  }
   setTimeout(() => {
     const el = document.getElementById('notifSettingsContainer');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });

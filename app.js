@@ -1473,3 +1473,20 @@ async function checkForAppUpdate(silent) {
     if (!silent) alert('Güncelleme kontrol edilemedi. İnternet bağlantınızı kontrol edin.\n' + err.message);
   }
 }
+
+
+// Ayarlar Akordiyon Aç/Kapat
+window.toggleSettingsAccordion = function(groupId, forceOpen) {
+  const target = document.getElementById(groupId);
+  if (!target) return;
+  const isCurrentlyOpen = target.classList.contains('open');
+  const shouldOpen = (typeof forceOpen === 'boolean') ? forceOpen : !isCurrentlyOpen;
+  document.querySelectorAll('#modalSettings .settings-accordion-group').forEach(el => {
+    if (el.id !== groupId) el.classList.remove('open');
+  });
+  if (shouldOpen) {
+    target.classList.add('open');
+  } else {
+    target.classList.remove('open');
+  }
+};
