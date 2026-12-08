@@ -5849,28 +5849,28 @@
 
   /* Note 10+ Kredi Kartı Dönem Borç Kartı & Ödeme Butonu Dokunma & Okunabilirlik */
   .wacc-debt {
-    padding: 12px 14px;
-    gap: 10px;
-    border-radius: 14px;
+    padding: 8px 11px;
+    gap: 8px;
+    border-radius: 11px;
   }
 
   .wacc-debt-label {
-    font-size: 0.80rem;
-    font-weight: 800;
+    font-size: 0.70rem;
+    font-weight: 700;
   }
 
   .wacc-debt-value {
-    font-size: 1.25rem;
-    font-weight: 900;
+    font-size: 0.98rem;
+    font-weight: 800;
   }
 
   .wacc-btn-pay {
-    min-height: 44px !important;
-    padding: 0 16px !important;
-    font-size: 0.90rem !important;
+    min-height: 38px !important;
+    padding: 0 12px !important;
+    font-size: 0.82rem !important;
     font-weight: 800 !important;
-    letter-spacing: 0.02em;
-    border-radius: 12px !important;
+    letter-spacing: 0.01em;
+    border-radius: 10px !important;
   }
 
   .wacc-btn-pay .wacc-btn-pay-text {
@@ -7704,8 +7704,31 @@
   font-size: 0.72rem !important;
 }
 .wacc-card .wacc-balance,
+.wacc-card .wacc-balance-value {
+  font-size: 0.92rem !important;
+}
+.wacc-card .wacc-balance-label {
+  font-size: 0.68rem !important;
+}
+.wacc-card .wacc-debt {
+  padding: 8px 11px !important;
+  gap: 8px !important;
+  border-radius: 11px !important;
+}
+.wacc-card .wacc-debt-label {
+  font-size: 0.70rem !important;
+  font-weight: 700 !important;
+}
+.wacc-card .wacc-debt-value,
 .wacc-card .wacc-debt-val {
-  font-size: 0.94rem !important;
+  font-size: 0.98rem !important;
+  font-weight: 800 !important;
+}
+.wacc-card .wacc-btn-pay {
+  min-height: 38px !important;
+  padding: 0 12px !important;
+  font-size: 0.82rem !important;
+  border-radius: 10px !important;
 }
 .wacc-card .wacc-actions button,
 .wacc-card .btn-wacc-pay,

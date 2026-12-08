@@ -2109,7 +2109,7 @@ function formatCreditCardPeriodRange(startStr, endStr) {
   if (p1[0] !== p2[0]) {
     return `${formatTurkishShortDate(startStr)} ${p1[0]} - ${formatTurkishShortDate(endStr)} ${p2[0]}`;
   }
-  return `${formatTurkishShortDate(startStr)} - ${formatTurkishShortDate(endStr)}`;
+  return `${formatTurkishShortDate(startStr)} - ${formatTurkishShortDate(endStr)} ${p2[0]}`;
 }
 
 function getCreditCardCutoffInfo(billingDay) {
@@ -2290,11 +2290,10 @@ function calculateCreditCardPeriodDebt(accId, billingDay, customRange = null, fo
         }
       }
 
-      // 2. Karta yapılan ödemeler: Ödeme tarihinin düştüğü döneme göre DEĞİL,
+      // 2. Karta yapılan borç ödemeleri (transfer): Ödeme tarihinin düştüğü döneme göre DEĞİL,
       // hangi dönemin ödemesiyse SADECE o döneme göre eşleştirilir!
-      const isPaymentToCard = (tx.toAccountId === accId && tx.type === 'transfer') ||
-                              (tx.fromAccountId === accId && tx.type === 'income');
-      if (isPaymentToCard) {
+      const isCardDebtPayment = (tx.toAccountId === accId && tx.type === 'transfer');
+      if (isCardDebtPayment) {
         const targetKey = (cardAcc && typeof resolveCreditCardPaymentPeriodKey === 'function')
           ? resolveCreditCardPaymentPeriodKey(cardAcc, tx, allPeriods)
           : (tx.periodKey || '');
@@ -2304,6 +2303,14 @@ function calculateCreditCardPeriodDebt(accId, billingDay, customRange = null, fo
           targetKey === `custom_${startDate}_${endDate}`
         );
         if (matchesThisRange) {
+          payments += tx.amount;
+          items.push(tx);
+        }
+      }
+
+      // 3. Karta yapılan iade / gelir girişleri (income): Doğrudan kendi işlem tarihinin düştüğü döneme yazılır
+      if (tx.fromAccountId === accId && tx.type === 'income') {
+        if (tx.date >= startDate && tx.date <= endDate) {
           payments += tx.amount;
           items.push(tx);
         }
@@ -3057,9 +3064,7 @@ function renderAccountTxFilters(acc, stats, activeFilter) {
     const pStats = getCreditCardPeriodStats(acc.id, p);
 
     let subBadge = '';
-    if (p.isCustom) {
-      subBadge = '<span class="period-chip-sub-badge custom" style="color:#fecaca; font-weight:700;">✏️ Revize</span>';
-    } else if (p.key === periodData.defaultSelectedKey) {
+    if (p.key === periodData.defaultSelectedKey) {
       subBadge = '<span class="period-chip-sub-badge star">⭐ Son Kesilen</span>';
     } else if (p.isCurrentCycle) {
       subBadge = '<span class="period-chip-sub-badge current">⏳ Güncel Dönem</span>';
@@ -3388,11 +3393,19 @@ function renderAccountTxList(acc, stats, filterType) {
     </div>
   `;
 
+  const isCardDebtPayment = t => (t.type === 'transfer' && t.toAccountId === acc.id);
+  const sortWithPaymentsFirst = (a, b) => {
+    const aPay = isCardDebtPayment(a) ? 0 : 1;
+    const bPay = isCardDebtPayment(b) ? 0 : 1;
+    if (aPay !== bPay) return aPay - bPay;
+    return compareWalletTx(a, b);
+  };
+
   pStats.spentTxs.sort(compareWalletTx);
-  pStats.paidTxs.sort(compareWalletTx);
+  pStats.paidTxs.sort(sortWithPaymentsFirst);
   const allTxs = [...pStats.spentTxs, ...pStats.paidTxs];
   const uniqueTxs = Array.from(new Map(allTxs.map(t => [t.id, t])).values());
-  uniqueTxs.sort(compareWalletTx);
+  uniqueTxs.sort(sortWithPaymentsFirst);
 
   const spentCount = pStats.spentTxs.length;
   const paidCount = pStats.paidTxs.length;
@@ -3597,12 +3610,6 @@ function renderPeriodTransactionItems(acc, txList) {
         catTitle = catObj.name;
       }
       isOutflow = (t.type === 'expense');
-      if (!isOutflow && acc && acc.type === 'credit') {
-        const pRange = t.periodRange || (typeof getCreditCardPaymentPeriodRangeText === 'function' ? getCreditCardPaymentPeriodRangeText(acc, t) : '');
-        if (pRange) {
-          paymentPeriodBadge = `<span class="tx-subcat-badge">🗓️ ${pRange} Dönemi</span>`;
-        }
-      }
     }
 
     let effectiveOutflow = isOutflow;
@@ -3989,8 +3996,18 @@ function normalizeCreditCardPaymentPeriods() {
     if (!periods || periods.length === 0) return;
 
     walletState.transactions.forEach(tx => {
-      const isPaymentToCard = (tx.toAccountId === cardAcc.id && tx.type === 'transfer') ||
-                              (tx.fromAccountId === cardAcc.id && tx.type === 'income');
+      // İade / gelir (income) işlemleri dönem etiketine bağlanmaz; kendi tarihinin düştüğü dönemde görünür
+      if (tx.fromAccountId === cardAcc.id && tx.type === 'income') {
+        if (tx.periodKey || tx.periodRange || tx.periodVerifiedV2) {
+          delete tx.periodKey;
+          delete tx.periodRange;
+          delete tx.periodVerifiedV2;
+          changed = true;
+        }
+        return;
+      }
+
+      const isPaymentToCard = (tx.toAccountId === cardAcc.id && tx.type === 'transfer');
       if (!isPaymentToCard) return;
 
       // Eğer işlem henüz yeni dönem doğrulamasından geçmediyse kontrol et
@@ -4067,12 +4084,9 @@ function getCreditCardPeriodStats(accId, period) {
       }
     }
 
-    // 2. Ödemeler (Karta yapılan girişler: borç ödeme transferleri veya gelirler)
-    // KURAL: Ödeme tarih olarak hangi dönemin içinde kalıyorsa orada GÖRÜNMEZ;
-    // hangi dönemin ödemesiyse SADECE o dönemde görünür!
-    const isPaymentToCard = (tx.toAccountId === accId && tx.type === 'transfer') ||
-                            (tx.fromAccountId === accId && tx.type === 'income');
-    if (isPaymentToCard) {
+    // 2. Kart Borç Ödemeleri (transfer -> kart): Hangi dönemin ödemesiyse SADECE o dönemde görünür
+    const isCardDebtPayment = (tx.toAccountId === accId && tx.type === 'transfer');
+    if (isCardDebtPayment) {
       const targetKey = cardAcc
         ? resolveCreditCardPaymentPeriodKey(cardAcc, tx, allPeriods)
         : (tx.periodKey || '');
@@ -4083,6 +4097,14 @@ function getCreditCardPeriodStats(accId, period) {
         targetKey === `custom_${period.startDate}_${period.endDate}`
       );
       if (matchesPeriod) {
+        paid += tx.amount;
+        paidTxs.push(tx);
+      }
+    }
+
+    // 3. İade / Gelir Girişleri (income -> kart): Doğrudan kendi işlem tarihinin düştüğü dönemde görünür
+    if (tx.fromAccountId === accId && tx.type === 'income') {
+      if (tx.date >= period.startDate && tx.date <= period.endDate) {
         paid += tx.amount;
         paidTxs.push(tx);
       }
@@ -5198,9 +5220,6 @@ function updateWalletTxCreditPeriodSelector(preferredPeriodKey = null) {
   if (currentTxType === 'transfer' && toSelect && toSelect.value) {
     const toAcc = (walletState?.accounts || []).find(a => a.id === toSelect.value);
     if (toAcc && toAcc.type === 'credit') targetCardAcc = toAcc;
-  } else if (currentTxType === 'income' && fromSelect && fromSelect.value) {
-    const fromAcc = (walletState?.accounts || []).find(a => a.id === fromSelect.value);
-    if (fromAcc && fromAcc.type === 'credit') targetCardAcc = fromAcc;
   }
 
   if (!targetCardAcc) {
@@ -5908,9 +5927,7 @@ function handleWalletTxSubmit(e) {
 
     const newFromAcc = walletState.accounts.find(a => a.id === fromAccountId);
     const newToAcc = currentTxType === 'transfer' ? walletState.accounts.find(a => a.id === toAccountId) : null;
-    const targetCreditAcc = (currentTxType === 'transfer' && newToAcc && newToAcc.type === 'credit')
-      ? newToAcc
-      : (currentTxType === 'income' && newFromAcc && newFromAcc.type === 'credit' ? newFromAcc : null);
+    const targetCreditAcc = (currentTxType === 'transfer' && newToAcc && newToAcc.type === 'credit') ? newToAcc : null;
 
     if (targetCreditAcc) {
       const creditPeriodSelect = document.getElementById('selectWalletTxCreditPeriod');
@@ -6036,9 +6053,7 @@ function handleWalletTxSubmit(e) {
   } else {
     // Standart Tek Çekim İşlem
     const toAcc = currentTxType === 'transfer' ? walletState.accounts.find(a => a.id === toAccountId) : null;
-    const targetCreditAcc = (currentTxType === 'transfer' && toAcc && toAcc.type === 'credit')
-      ? toAcc
-      : (currentTxType === 'income' && fromAcc && fromAcc.type === 'credit' ? fromAcc : null);
+    const targetCreditAcc = (currentTxType === 'transfer' && toAcc && toAcc.type === 'credit') ? toAcc : null;
 
     let assignedPeriodKey = '';
     let assignedPeriodRange = '';
