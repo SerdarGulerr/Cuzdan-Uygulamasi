@@ -301,6 +301,7 @@ function calculateLedger() {
 
 // --- UI Render Metotları ---
 function renderUI() {
+  const savedScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
   const result = calculateLedger();
 
   // Header & Tarih
@@ -390,6 +391,13 @@ function renderUI() {
 
   // Render Rate History in Rates Modal
   renderRateHistoryList();
+
+  const restoreScroll = () => {
+    const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    window.scrollTo({ top: Math.min(savedScrollY, maxY), behavior: 'auto' });
+  };
+  restoreScroll();
+  requestAnimationFrame(restoreScroll);
 }
 
 function getAvatarColor(avatarClass) {
@@ -930,6 +938,11 @@ function showHomePage() {
 }
 
 function showMemberPage(memberId) {
+  const pageHome = document.getElementById('pageHome');
+  const pageMember = document.getElementById('pageMemberDetail');
+  const isSameMemberRefresh = (currentActiveMemberId === memberId && pageMember && pageMember.style.display === 'flex');
+  const savedScrollY = isSameMemberRefresh ? (window.pageYOffset || document.documentElement.scrollTop || 0) : 0;
+
   currentActiveMemberId = memberId;
   const result = calculateLedger();
   const member = result.members.find(m => m.id === memberId);
@@ -938,11 +951,17 @@ function showMemberPage(memberId) {
     return;
   }
 
-  const pageHome = document.getElementById('pageHome');
-  const pageMember = document.getElementById('pageMemberDetail');
   if (pageHome) pageHome.style.display = 'none';
   if (pageMember) pageMember.style.display = 'flex';
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (!isSameMemberRefresh) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else {
+    const restoreScroll = () => {
+      const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      window.scrollTo({ top: Math.min(savedScrollY, maxY), behavior: 'auto' });
+    };
+    requestAnimationFrame(restoreScroll);
+  }
 
   const sharePercent = result.totalBalance > 0 ? ((member.balance / result.totalBalance) * 100).toFixed(1) : '0.0';
   const initial = member.name.charAt(0).toUpperCase();

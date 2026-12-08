@@ -232,7 +232,10 @@ function switchMainModule(modName) {
     if (itemWallet) itemWallet.classList.add('active');
     if (appContainer) appContainer.classList.remove('bordro-wide-active');
     localStorage.setItem('active_suite_module', 'wallet');
-    renderWalletUI();
+    renderWalletUI({ preserveScroll: false });
+    if (activeWalletSubView === 'daily') {
+      scrollDailyViewToToday(false);
+    }
   } else if (modName === 'bordro') {
     if (modBordro) modBordro.style.display = 'flex';
     if (itemBordro) itemBordro.classList.add('active');
@@ -269,7 +272,7 @@ function closeDrawer() {
 // --- Ay Değiştirme ---
 function changeWalletMonth(offset) {
   currentWalletDate.setMonth(currentWalletDate.getMonth() + offset);
-  renderWalletUI();
+  renderWalletUI({ preserveScroll: false });
   const now = new Date();
   const isCurrentMonth = (now.getFullYear() === currentWalletDate.getFullYear() && now.getMonth() === currentWalletDate.getMonth());
   if (isCurrentMonth && activeWalletSubView === 'daily') {
@@ -286,7 +289,7 @@ function jumpToWalletToday() {
   if (activeWalletSubView !== 'daily') {
     switchWalletSubView('daily');
   } else {
-    renderWalletUI();
+    renderWalletUI({ preserveScroll: false });
     scrollDailyViewToToday(true);
   }
 }
@@ -302,7 +305,7 @@ function switchWalletSubView(subView) {
   if (activeBtn) activeBtn.classList.add('active');
   if (activeView) activeView.classList.add('active');
 
-  renderWalletUI();
+  renderWalletUI({ preserveScroll: false });
   if (subView === 'daily') {
     scrollDailyViewToToday(true);
   } else {
@@ -339,60 +342,96 @@ function getFilteredWalletData() {
   };
 }
 
+// --- Scroll Pozisyonu Koruma Yardımcıları ---
+function preserveWindowScroll(fn) {
+  const savedY = window.pageYOffset || document.documentElement.scrollTop || 0;
+  const savedX = window.pageXOffset || document.documentElement.scrollLeft || 0;
+  fn();
+  const restore = () => {
+    const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    window.scrollTo({ top: Math.min(savedY, maxY), left: savedX, behavior: 'auto' });
+  };
+  restore();
+  requestAnimationFrame(restore);
+}
+
+function preserveAccountDetailScroll(fn) {
+  const scrollArea = document.querySelector('#modalAccountDetail .account-detail-scroll-area');
+  const savedTop = scrollArea ? scrollArea.scrollTop : 0;
+  fn();
+  if (scrollArea) {
+    const restore = () => {
+      const maxTop = Math.max(0, scrollArea.scrollHeight - scrollArea.clientHeight);
+      scrollArea.scrollTop = Math.min(savedTop, maxTop);
+    };
+    restore();
+    requestAnimationFrame(restore);
+  }
+}
+
 // --- Cüzdan Ana Render Fonksiyonu ---
-function renderWalletUI() {
-  if (!walletState) loadWalletState();
-  if (typeof autoReconcileCreditCardFutureInstallments === 'function') {
-    autoReconcileCreditCardFutureInstallments();
-  }
-  const data = getFilteredWalletData();
-
-  // 1. Ay Başlığı ve Bugün Çipi
-  const monthTitle = document.getElementById('currentWalletMonthTitle');
-  const todayChip = document.getElementById('walletMonthTodayChip');
-  const now = new Date();
-  const isCurrentMonth = (now.getFullYear() === data.year && now.getMonth() === data.month);
-
-  if (monthTitle) {
-    monthTitle.innerText = `${getMonthNameTR(data.month)} ${data.year}`;
-  }
-
-  if (todayChip) {
-    if (isCurrentMonth) {
-      todayChip.style.display = 'inline-flex';
-      todayChip.className = 'month-today-chip is-current';
-      todayChip.textContent = 'Bugün';
-      todayChip.title = 'Bugünkü hareketlere git';
-    } else {
-      todayChip.style.display = 'inline-flex';
-      todayChip.className = 'month-today-chip is-jump';
-      todayChip.textContent = '📅 Bugüne Git';
-      todayChip.title = 'Mevcut aya ve bugüne dön';
+function renderWalletUI(options = {}) {
+  const shouldPreserveScroll = options.preserveScroll !== false;
+  const doRender = () => {
+    if (!walletState) loadWalletState();
+    if (typeof autoReconcileCreditCardFutureInstallments === 'function') {
+      autoReconcileCreditCardFutureInstallments();
     }
-  }
+    const data = getFilteredWalletData();
 
-  // 2. Özet Kartı (Gelir / Gider / Net Kalan)
-  const incEl = document.getElementById('walletSummaryIncome');
-  const expEl = document.getElementById('walletSummaryExpense');
-  const netEl = document.getElementById('walletSummaryNet');
+    // 1. Ay Başlığı ve Bugün Çipi
+    const monthTitle = document.getElementById('currentWalletMonthTitle');
+    const todayChip = document.getElementById('walletMonthTodayChip');
+    const now = new Date();
+    const isCurrentMonth = (now.getFullYear() === data.year && now.getMonth() === data.month);
 
-  if (incEl) incEl.innerText = '+' + formatWalletTL(data.totalIncome);
-  if (expEl) expEl.innerText = '-' + formatWalletTL(data.totalExpense);
-  if (netEl) {
-    const sign = data.netBalance >= 0 ? '+' : '';
-    netEl.innerText = sign + formatWalletTL(data.netBalance);
-    netEl.style.color = data.netBalance >= 0 ? 'var(--emerald)' : 'var(--rose)';
-  }
+    if (monthTitle) {
+      monthTitle.innerText = `${getMonthNameTR(data.month)} ${data.year}`;
+    }
 
-  // 3. Aktif Alt Görünümü Render Et
-  if (activeWalletSubView === 'daily') {
-    renderDailyView(data.monthTxs);
-  } else if (activeWalletSubView === 'calendar') {
-    renderCalendarView(data.year, data.month, data.monthTxs);
-  } else if (activeWalletSubView === 'stats') {
-    renderStatsView(data.monthTxs, data.totalExpense);
-  } else if (activeWalletSubView === 'accounts') {
-    renderAccountsView();
+    if (todayChip) {
+      if (isCurrentMonth) {
+        todayChip.style.display = 'inline-flex';
+        todayChip.className = 'month-today-chip is-current';
+        todayChip.textContent = 'Bugün';
+        todayChip.title = 'Bugünkü hareketlere git';
+      } else {
+        todayChip.style.display = 'inline-flex';
+        todayChip.className = 'month-today-chip is-jump';
+        todayChip.textContent = '📅 Bugüne Git';
+        todayChip.title = 'Mevcut aya ve bugüne dön';
+      }
+    }
+
+    // 2. Özet Kartı (Gelir / Gider / Net Kalan)
+    const incEl = document.getElementById('walletSummaryIncome');
+    const expEl = document.getElementById('walletSummaryExpense');
+    const netEl = document.getElementById('walletSummaryNet');
+
+    if (incEl) incEl.innerText = '+' + formatWalletTL(data.totalIncome);
+    if (expEl) expEl.innerText = '-' + formatWalletTL(data.totalExpense);
+    if (netEl) {
+      const sign = data.netBalance >= 0 ? '+' : '';
+      netEl.innerText = sign + formatWalletTL(data.netBalance);
+      netEl.style.color = data.netBalance >= 0 ? 'var(--emerald)' : 'var(--rose)';
+    }
+
+    // 3. Aktif Alt Görünümü Render Et
+    if (activeWalletSubView === 'daily') {
+      renderDailyView(data.monthTxs);
+    } else if (activeWalletSubView === 'calendar') {
+      renderCalendarView(data.year, data.month, data.monthTxs);
+    } else if (activeWalletSubView === 'stats') {
+      renderStatsView(data.monthTxs, data.totalExpense);
+    } else if (activeWalletSubView === 'accounts') {
+      renderAccountsView();
+    }
+  };
+
+  if (shouldPreserveScroll) {
+    preserveWindowScroll(doRender);
+  } else {
+    doRender();
   }
 }
 
@@ -597,10 +636,6 @@ function renderDailyView(txs) {
   });
 
   container.innerHTML = html;
-
-  if (isCurrentMonth) {
-    scrollDailyViewToToday(false);
-  }
 }
 
 // --- Cüzdan Günlük Görünümünde Sayfayı Bugünün Tarihinden Başlat ---
@@ -2877,6 +2912,10 @@ function openAccountDetailModal(accId, filterType = 'all') {
   const acc = walletState.accounts.find(a => a.id === accId);
   if (!acc) return;
 
+  const isSameAccountRefresh = modal.open && activeAccountDetailId === accId;
+  const scrollArea = modal.querySelector('.account-detail-scroll-area');
+  const savedScrollTop = (isSameAccountRefresh && scrollArea) ? scrollArea.scrollTop : 0;
+
   activeAccountDetailId = accId;
 
   // Başlık ve İkon
@@ -3022,7 +3061,18 @@ function openAccountDetailModal(accId, filterType = 'all') {
   // Hareketler Listesi
   renderAccountTxList(acc, stats, activeAccountDetailFilter);
 
-  modal.showModal();
+  if (!modal.open) {
+    modal.showModal();
+  }
+
+  if (isSameAccountRefresh && scrollArea) {
+    const restore = () => {
+      const maxTop = Math.max(0, scrollArea.scrollHeight - scrollArea.clientHeight);
+      scrollArea.scrollTop = Math.min(savedScrollTop, maxTop);
+    };
+    restore();
+    requestAnimationFrame(restore);
+  }
 }
 
 function renderAccountTxFilters(acc, stats, activeFilter) {
@@ -3031,6 +3081,7 @@ function renderAccountTxFilters(acc, stats, activeFilter) {
 
   if (acc.type !== 'credit') {
     filterBar.classList.remove('credit-filter-mode');
+    delete filterBar.dataset.periodTrackAccId;
     filterBar.innerHTML = `
       <button type="button" class="acc-filter-chip ${activeFilter === 'all' ? 'active' : ''}" onclick="filterAccountDetail('${acc.id}', 'all')">
         Tümü
@@ -3077,10 +3128,10 @@ function renderAccountTxFilters(acc, stats, activeFilter) {
     chipsHtml += `
       <button type="button"
               id="waccPeriodChip_${p.key}"
-              class="wacc-period-chip ${isSelected ? 'active' : ''} ${p.isCustom ? 'custom' : ''}"
+              class="wacc-period-chip ${isSelected ? 'active' : ''}"
               onclick="selectCardDetailPeriod('${acc.id}', '${p.key}')"
-              title="${p.rangeText}${p.isCustom ? ' (Revize Edilmiş Aralık)' : ''}">
-        <span class="period-chip-dates">${p.isCustom ? '✏️ ' : ''}${p.rangeText}</span>
+              title="${p.rangeText}">
+        <span class="period-chip-dates">${p.rangeText}</span>
         ${subBadge}
       </button>
     `;
@@ -3100,6 +3151,12 @@ function renderAccountTxFilters(acc, stats, activeFilter) {
   const activePeriodStart = selectedPeriod ? selectedPeriod.startDate : (acc.customPeriodStart || '');
   const activePeriodEnd = selectedPeriod ? selectedPeriod.endDate : (acc.customPeriodEnd || '');
   const isReviseOpen = !!detailReviseOpenState[acc.id];
+
+  const modalDetail = document.getElementById('modalAccountDetail');
+  const isModalOpen = !!(modalDetail && modalDetail.open);
+  const existingTrack = isModalOpen ? document.getElementById('waccPeriodScrollTrack') : null;
+  const hasPrevScroll = !!(existingTrack && filterBar.dataset.periodTrackAccId === acc.id);
+  const prevScrollLeft = hasPrevScroll ? existingTrack.scrollLeft : 0;
 
   filterBar.innerHTML = `
     <div class="wacc-period-navigator-wrapper">
@@ -3145,12 +3202,30 @@ function renderAccountTxFilters(acc, stats, activeFilter) {
     </div>
   `;
 
-  setTimeout(() => {
-    const activeChip = filterBar.querySelector('.wacc-period-chip.active');
-    if (activeChip && typeof activeChip.scrollIntoView === 'function') {
-      activeChip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  filterBar.dataset.periodTrackAccId = acc.id;
+
+  const newTrack = document.getElementById('waccPeriodScrollTrack');
+  if (newTrack && hasPrevScroll) {
+    newTrack.scrollLeft = prevScrollLeft;
+  }
+
+  const scrollActiveChipIntoView = () => {
+    const track = document.getElementById('waccPeriodScrollTrack');
+    const activeChip = track ? track.querySelector('.wacc-period-chip.active') : null;
+    if (!track || !activeChip) return;
+    const targetLeft = Math.max(0, activeChip.offsetLeft - (track.clientWidth - activeChip.offsetWidth) / 2);
+    if (typeof track.scrollTo === 'function') {
+      track.scrollTo({ left: targetLeft, behavior: hasPrevScroll ? 'smooth' : 'auto' });
+    } else {
+      track.scrollLeft = targetLeft;
     }
-  }, 40);
+  };
+
+  if (hasPrevScroll) {
+    requestAnimationFrame(scrollActiveChipIntoView);
+  } else {
+    setTimeout(scrollActiveChipIntoView, 40);
+  }
 }
 
 let detailReviseOpenState = {};
@@ -3160,7 +3235,9 @@ function toggleDetailPeriodRevisePanel(accId) {
   const acc = walletState.accounts.find(a => a.id === accId);
   if (!acc) return;
   const stats = getAccountMovementStats(accId);
-  renderAccountTxFilters(acc, stats, activeAccountDetailFilter);
+  preserveAccountDetailScroll(() => {
+    renderAccountTxFilters(acc, stats, activeAccountDetailFilter);
+  });
 }
 
 function saveDetailPeriodRevise(accId, periodKey) {
@@ -3257,8 +3334,10 @@ function selectCardDetailPeriod(accId, periodKey) {
   const acc = walletState.accounts.find(a => a.id === accId);
   if (!acc) return;
   const stats = getAccountMovementStats(accId);
-  renderAccountTxFilters(acc, stats, activeAccountDetailFilter);
-  renderAccountTxList(acc, stats, activeAccountDetailFilter);
+  preserveAccountDetailScroll(() => {
+    renderAccountTxFilters(acc, stats, activeAccountDetailFilter);
+    renderAccountTxList(acc, stats, activeAccountDetailFilter);
+  });
 }
 
 function stepCardDetailPeriod(accId, step) {
@@ -3288,7 +3367,9 @@ function filterCardDetailPeriodSub(accId, subFilter) {
   const acc = walletState.accounts.find(a => a.id === accId);
   if (!acc) return;
   const stats = getAccountMovementStats(accId);
-  renderAccountTxList(acc, stats, activeAccountDetailFilter);
+  preserveAccountDetailScroll(() => {
+    renderAccountTxList(acc, stats, activeAccountDetailFilter);
+  });
 }
 
 function openCardAllHistory(accId) {
@@ -3297,8 +3378,10 @@ function openCardAllHistory(accId) {
   const acc = walletState.accounts.find(a => a.id === accId);
   if (!acc) return;
   const stats = getAccountMovementStats(accId);
-  renderAccountTxFilters(acc, stats, 'all');
-  renderAccountTxList(acc, stats, 'all');
+  preserveAccountDetailScroll(() => {
+    renderAccountTxFilters(acc, stats, 'all');
+    renderAccountTxList(acc, stats, 'all');
+  });
 }
 
 function returnToCardPeriodView(accId) {
@@ -3311,8 +3394,10 @@ function filterAccountDetail(accId, filterType) {
   const acc = walletState.accounts.find(a => a.id === accId);
   if (!acc) return;
   const stats = getAccountMovementStats(accId);
-  renderAccountTxFilters(acc, stats, filterType);
-  renderAccountTxList(acc, stats, filterType);
+  preserveAccountDetailScroll(() => {
+    renderAccountTxFilters(acc, stats, filterType);
+    renderAccountTxList(acc, stats, filterType);
+  });
 }
 
 function renderAccountTxList(acc, stats, filterType) {
@@ -7350,17 +7435,26 @@ function toggleBordroWideMode() {
 }
 
 function renderBordroModule() {
-  loadBordroState();
-  recalculateBordroEngine(false);
+  preserveWindowScroll(() => {
+    const tableWrap = document.querySelector('.bordro-table-wrapper');
+    const savedTableLeft = tableWrap ? tableWrap.scrollLeft : 0;
 
-  const months = generateBordroMonthList();
+    loadBordroState();
+    recalculateBordroEngine(false);
 
-  populateBordroYearSelects(months);
-  renderBordroTableHeader(months);
-  renderBordroTableBody(months);
-  renderBordroSummaryCards();
-  updateBordroRowVisibilityBadge();
-  renderBordroCharts();
+    const months = generateBordroMonthList();
+
+    populateBordroYearSelects(months);
+    renderBordroTableHeader(months);
+    renderBordroTableBody(months);
+    renderBordroSummaryCards();
+    updateBordroRowVisibilityBadge();
+    renderBordroCharts();
+
+    if (tableWrap) {
+      tableWrap.scrollLeft = savedTableLeft;
+    }
+  });
 }
 
 function populateBordroYearSelects(months) {
