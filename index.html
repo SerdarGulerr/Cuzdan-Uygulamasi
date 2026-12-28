@@ -384,6 +384,36 @@
         </div>
       </section>
 
+      <!-- HIZLI GİRİŞ HUB: Sesli / Tek Satır Akıllı Giriş + SMS + Favori Şablonlar -->
+      <section class="wallet-quick-hub" id="walletQuickHub">
+        <div class="quick-smart-bar">
+          <div class="quick-smart-input-wrap">
+            <span class="quick-smart-sparkle" aria-hidden="true">⚡</span>
+            <input
+              type="text"
+              id="inputQuickSmartText"
+              class="quick-smart-input"
+              placeholder="Örn: Migros 450 kart veya konuş..."
+              autocomplete="off"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();handleQuickSmartSubmit();}"
+            >
+            <button type="button" class="btn-quick-smart-go" onclick="handleQuickSmartSubmit()" title="Akıllı Ayrıştır ve Doldur" aria-label="Akıllı Ayrıştır">
+              ➜
+            </button>
+          </div>
+          <button type="button" class="btn-quick-tool btn-quick-voice" id="btnQuickVoice" onclick="toggleQuickVoiceInput()" title="Sesli İşlem Ekle" aria-label="Sesli Giriş">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
+          </button>
+          <button type="button" class="btn-quick-tool btn-quick-sms" onclick="openSmsImportModal()" title="Banka SMS / Bildirim Yapıştır" aria-label="SMS Yapıştır">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><line x1="8" y1="9" x2="16" y2="9"></line><line x1="8" y1="13" x2="13" y2="13"></line></svg>
+          </button>
+        </div>
+        <div id="quickVoiceStatus" class="quick-voice-status" style="display: none;"></div>
+        <div class="quick-templates-strip" id="quickTemplatesStrip" aria-label="Hızlı Şablonlar">
+          <!-- JS tarafından doldurulur -->
+        </div>
+      </section>
+
       <!-- Sub-View 1: Günlük Liste (Timeline) -->
       <div id="subView_daily" class="wallet-view-content active"></div>
 
@@ -411,6 +441,18 @@
           <span>💳</span> Hesaplar
         </button>
       </div>
+
+      <!-- Floating Action Button (Zincir İşlem / Çift Artı FAB) -->
+      <button type="button" class="wallet-fab-chain" onclick="openChainWalletTxModal()" title="Zincir İşlem Ekle (Peş Peşe)" aria-label="Zincir İşlem Ekle">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <!-- Arka / Üst-Sol Artı -->
+          <line x1="9" y1="3.5" x2="9" y2="14.5" stroke-width="2.4" opacity="0.72"></line>
+          <line x1="3.5" y1="9" x2="14.5" y2="9" stroke-width="2.4" opacity="0.72"></line>
+          <!-- Ön / Alt-Sağ Artı -->
+          <line x1="15" y1="9.5" x2="15" y2="20.5" stroke-width="2.8"></line>
+          <line x1="9.5" y1="15" x2="20.5" y2="15" stroke-width="2.8"></line>
+        </svg>
+      </button>
 
       <!-- Floating Action Button (+ FAB) -->
       <button type="button" class="wallet-fab" onclick="openAddWalletTxModal()" title="Gelir / Gider Ekle" aria-label="Ekle">
@@ -972,8 +1014,11 @@
     <div class="modal-content">
       <div class="modal-header">
         <h3 id="modalWalletTxTitle">İşlem Ekle</h3>
-        <button type="button" class="modal-close" onclick="closeModal('modalWalletTx')">&times;</button>
+        <button type="button" class="modal-close" onclick="closeWalletTxModal()">&times;</button>
       </div>
+
+      <!-- Zincir İşlem Adım Özeti (Sadece Zincir Modunda Görünür) -->
+      <div id="walletChainSummaryBox" class="wallet-chain-summary" style="display: none;"></div>
 
       <div class="segmented-control three-options" style="margin-bottom: 16px;">
         <button type="button" class="segment-opt-btn active" id="txTypeBtn_expense" onclick="setTxType('expense')">🔴 Gider</button>
@@ -997,7 +1042,10 @@
         </div>
 
         <div class="form-group">
-          <label>Tutar (₺)</label>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; flex-wrap: wrap;">
+            <label style="margin-bottom: 0;">Tutar (₺)</label>
+            <button type="button" id="walletChainPrevAmountChip" class="btn-chain-prev-amount" style="display: none;" onclick="applyChainPrevAmount()"></button>
+          </div>
           <div class="input-with-affix">
             <button type="button" class="btn-toggle-sign" id="btnWalletAmountSign" onclick="toggleInputSign('inputWalletAmount', 'btnWalletAmountSign')" title="İşareti Değiştir (± / Eksi)">±</button>
             <input type="text" inputmode="decimal" id="inputWalletAmount" placeholder="0,00" required autofocus oninput="updateInstallmentCalculation(); syncSignButton('inputWalletAmount', 'btnWalletAmountSign');">
@@ -1154,9 +1202,14 @@
           <input type="text" id="inputWalletNote" placeholder="Örn: Market alışverişi, benzin, akşam yemeği...">
         </div>
 
-        <div class="modal-footer">
-          <button type="button" class="btn-cancel" onclick="closeModal('modalWalletTx')">İptal</button>
+        <div class="modal-footer" id="walletTxNormalFooter">
+          <button type="button" class="btn-cancel" onclick="closeWalletTxModal()">İptal</button>
           <button type="submit" class="btn-submit" id="btnWalletTxSubmit">Kaydet</button>
+        </div>
+
+        <div class="modal-footer wallet-chain-footer" id="walletTxChainFooter" style="display: none;">
+          <button type="button" class="btn-chain-next" id="btnWalletChainNext" onclick="handleWalletChainNext()">➕ Adım Ekle</button>
+          <button type="button" class="btn-chain-done" id="btnWalletChainDone" onclick="handleWalletChainDone()">✓ Tamam</button>
         </div>
       </form>
     </div>
@@ -1740,6 +1793,107 @@
       </div>
     </div>
   </dialog>
+
+  <!-- MODAL: BANKA SMS / BİLDİRİM YAPIŞTIRICI -->
+  <dialog class="app-modal" id="modalSmsImport">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>📋 Banka SMS / Bildirim Ekle</h3>
+        <button type="button" class="modal-close" onclick="closeModal('modalSmsImport')">&times;</button>
+      </div>
+
+      <div class="form-group">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px;">
+          <label for="textareaSmsImport" style="margin: 0;">SMS veya Bildirim Metni</label>
+          <button type="button" class="btn-sms-paste-clip" onclick="pasteFromClipboardToSms()">📋 Panodan Yapıştır</button>
+        </div>
+        <textarea id="textareaSmsImport" class="sms-import-textarea" rows="4" placeholder="Örn: 1234 nolu kredi kartınızla MİGROS işyerinde 485,50 TL harcama yapılmıştır." oninput="updateSmsImportPreview()"></textarea>
+      </div>
+
+      <div id="smsImportPreviewBox" class="sms-preview-box" style="display: none;">
+        <!-- Canlı ayrıştırma önizlemesi JS ile doldurulur -->
+      </div>
+
+      <div id="smsImportErrorMsg" class="quick-inline-error" style="display: none;"></div>
+
+      <div class="modal-footer sms-modal-footer">
+        <button type="button" class="btn-cancel" onclick="closeModal('modalSmsImport')">İptal</button>
+        <button type="button" class="btn-sms-fill" onclick="applySmsToWalletForm()">Formda Düzenle</button>
+        <button type="button" class="btn-submit btn-sms-direct" onclick="saveSmsDirectly()">⚡ Direkt Kaydet</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL: HIZLI ŞABLONLAR (FAVORİ ÇİPLER) YÖNETİMİ -->
+  <dialog class="app-modal" id="modalQuickTemplate">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>⚡ Hızlı Şablonlar</h3>
+        <button type="button" class="modal-close" onclick="closeModal('modalQuickTemplate')">&times;</button>
+      </div>
+
+      <form id="formQuickTemplate" onsubmit="handleQuickTemplateSubmit(event)">
+        <div class="quick-tpl-form-grid">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label for="inputQuickTplIcon">İkon</label>
+            <input type="text" id="inputQuickTplIcon" value="☕" maxlength="4" style="text-align: center; font-size: 1.2rem;">
+          </div>
+          <div class="form-group" style="margin-bottom: 0; flex: 1;">
+            <label for="inputQuickTplLabel">Şablon Adı</label>
+            <input type="text" id="inputQuickTplLabel" placeholder="Örn: Kahve, Ekmek, Market..." required>
+          </div>
+        </div>
+
+        <div class="quick-tpl-form-grid" style="margin-top: 12px;">
+          <div class="form-group" style="margin-bottom: 0; flex: 1;">
+            <label for="selectQuickTplType">Tür</label>
+            <select id="selectQuickTplType" class="app-select" onchange="populateQuickTplCategories()">
+              <option value="expense" selected>🔴 Gider</option>
+              <option value="income">🟢 Gelir</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom: 0; flex: 1;">
+            <label for="inputQuickTplAmount">Sabit Tutar (₺)</label>
+            <input type="text" inputmode="decimal" id="inputQuickTplAmount" placeholder="Boş = Sor">
+          </div>
+        </div>
+
+        <div class="quick-tpl-form-grid" style="margin-top: 12px;">
+          <div class="form-group" style="margin-bottom: 0; flex: 1;">
+            <label for="selectQuickTplCategory">Kategori</label>
+            <select id="selectQuickTplCategory" class="app-select"></select>
+          </div>
+          <div class="form-group" style="margin-bottom: 0; flex: 1;">
+            <label for="selectQuickTplAccount">Hesap</label>
+            <select id="selectQuickTplAccount" class="app-select"></select>
+          </div>
+        </div>
+
+        <p class="quick-tpl-hint">💡 Sabit tutar girerseniz çipe tek tıkla <b>anında kaydeder</b>. Boş bırakırsanız sadece tutar girmeniz için formu hazır açar.</p>
+
+        <div id="quickTplErrorMsg" class="quick-inline-error" style="display: none;"></div>
+
+        <button type="submit" class="btn-submit" style="width: 100%; margin-top: 6px;">+ Şablonu Ekle</button>
+      </form>
+
+      <div class="quick-tpl-list-section">
+        <div class="quick-tpl-list-title">Kayıtlı Şablonların</div>
+        <div id="quickTplManageList" class="quick-tpl-manage-list">
+          <!-- JS doldurur -->
+        </div>
+      </div>
+
+      <div class="modal-footer" style="margin-top: 12px;">
+        <button type="button" class="btn-cancel" onclick="closeModal('modalQuickTemplate')">Kapat</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- HIZLI İŞLEM GERİ AL TOAST BİLDİRİMİ -->
+  <div id="walletQuickToast" class="wallet-quick-toast" role="status" aria-live="polite" style="display: none;">
+    <span id="walletQuickToastMsg" class="wallet-quick-toast-msg"></span>
+    <button type="button" id="walletQuickToastUndoBtn" class="wallet-quick-toast-undo" style="display: none;" onclick="undoLastQuickWalletTx()">Geri Al</button>
+  </div>
 
   <script>
     // PWA Service Worker & Localhost Önbellek Yönetimi

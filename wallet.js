@@ -41,6 +41,9 @@ let selectedCategoryId = 'cat_market';
 let selectedSubCategoryId = '';
 let currentCategoryMgrType = 'expense'; // 'expense' | 'income'
 let editingWalletTxId = null; // Aktif düzenlenen işlemin ID'si
+let walletChainMode = false; // Çift artı (Zincir İşlem) modu
+let walletChainSteps = []; // Zincir modunda kaydedilen adımların özeti
+let walletChainLastAmount = 0; // Önceki adımın tutarı (hızlı kopyalama için)
 
 // --- Yardımcı Tarih, Saat ve Para Formatlama ---
 function getTodayDateStr() {
@@ -414,6 +417,11 @@ function renderWalletUI(options = {}) {
       const sign = data.netBalance >= 0 ? '+' : '';
       netEl.innerText = sign + formatWalletTL(data.netBalance);
       netEl.style.color = data.netBalance >= 0 ? 'var(--emerald)' : 'var(--rose)';
+    }
+
+    // 2.5. Hızlı Şablonlar Şeridini Güncelle
+    if (typeof renderQuickTemplatesStrip === 'function') {
+      renderQuickTemplatesStrip();
     }
 
     // 3. Aktif Alt Görünümü Render Et
@@ -5141,8 +5149,122 @@ function syncSignButton(inputId, btnId) {
 }
 
 // --- İşlem Ekleme / Düzenleme / Silme Formu (Modal) ---
+function closeWalletTxModal() {
+  walletChainMode = false;
+  walletChainSteps = [];
+  walletChainLastAmount = 0;
+  const summaryBox = document.getElementById('walletChainSummaryBox');
+  if (summaryBox) {
+    summaryBox.style.display = 'none';
+    summaryBox.innerHTML = '';
+  }
+  const prevChip = document.getElementById('walletChainPrevAmountChip');
+  if (prevChip) prevChip.style.display = 'none';
+  const normalFooter = document.getElementById('walletTxNormalFooter');
+  if (normalFooter) normalFooter.style.display = 'flex';
+  const chainFooter = document.getElementById('walletTxChainFooter');
+  if (chainFooter) chainFooter.style.display = 'none';
+  closeModal('modalWalletTx');
+}
+
+function setWalletModalChainUI(isChain) {
+  walletChainMode = isChain;
+  const normalFooter = document.getElementById('walletTxNormalFooter');
+  const chainFooter = document.getElementById('walletTxChainFooter');
+  const summaryBox = document.getElementById('walletChainSummaryBox');
+  const prevChip = document.getElementById('walletChainPrevAmountChip');
+  if (normalFooter) normalFooter.style.display = isChain ? 'none' : 'flex';
+  if (chainFooter) chainFooter.style.display = isChain ? 'flex' : 'none';
+  if (!isChain) {
+    walletChainSteps = [];
+    walletChainLastAmount = 0;
+    if (summaryBox) {
+      summaryBox.style.display = 'none';
+      summaryBox.innerHTML = '';
+    }
+    if (prevChip) prevChip.style.display = 'none';
+  }
+}
+
+function openChainWalletTxModal(defaultAccountId = null, defaultDate = null) {
+  openAddWalletTxModal(defaultAccountId, defaultDate);
+  walletChainSteps = [];
+  walletChainLastAmount = 0;
+  setWalletModalChainUI(true);
+  setTxType('income');
+  const titleEl = document.getElementById('modalWalletTxTitle');
+  if (titleEl) titleEl.textContent = 'Zincir İşlem • Adım 1';
+  if (defaultAccountId) {
+    const fromSelect = document.getElementById('selectWalletFromAccount');
+    if (fromSelect && walletState.accounts.some(a => a.id === defaultAccountId)) {
+      fromSelect.value = defaultAccountId;
+      renderSingleAccountCard(defaultAccountId);
+      updateTransferFlowCards();
+    }
+  }
+}
+
+function renderWalletChainSummary() {
+  const summaryBox = document.getElementById('walletChainSummaryBox');
+  if (!summaryBox) return;
+  if (!walletChainMode || walletChainSteps.length === 0) {
+    summaryBox.style.display = 'none';
+    summaryBox.innerHTML = '';
+    return;
+  }
+
+  const rowsHtml = walletChainSteps.map((step, idx) => {
+    const fromAcc = walletState.accounts.find(a => a.id === step.fromAccountId);
+    const toAcc = step.toAccountId ? walletState.accounts.find(a => a.id === step.toAccountId) : null;
+    const fromName = fromAcc ? fromAcc.name : 'Hesap';
+    const toName = toAcc ? toAcc.name : 'Hesap';
+    let desc = '';
+    let amtClass = 'is-expense';
+    let prefix = '-';
+    if (step.type === 'income') {
+      desc = `🟢 ${idx + 1}. Gelir • ${fromName}`;
+      amtClass = 'is-income';
+      prefix = '+';
+    } else if (step.type === 'transfer') {
+      desc = `🔵 ${idx + 1}. ${fromName} → ${toName}`;
+      amtClass = 'is-transfer';
+      prefix = '';
+    } else {
+      desc = `🔴 ${idx + 1}. Gider • ${fromName}`;
+      amtClass = 'is-expense';
+      prefix = '-';
+    }
+    return `
+      <div class="wallet-chain-step-item">
+        <span class="wallet-chain-step-desc">${desc}</span>
+        <span class="wallet-chain-step-amt ${amtClass}">${prefix}${formatWalletTL(step.amount)}</span>
+      </div>
+    `;
+  }).join('');
+
+  summaryBox.innerHTML = `
+    <div class="wallet-chain-summary-title">
+      <span>🔗 Kaydedilen Adımlar (${walletChainSteps.length})</span>
+    </div>
+    <div class="wallet-chain-step-list">${rowsHtml}</div>
+  `;
+  summaryBox.style.display = 'flex';
+}
+
+function applyChainPrevAmount() {
+  if (!walletChainLastAmount) return;
+  const amountInput = document.getElementById('inputWalletAmount');
+  if (amountInput) {
+    amountInput.value = String(walletChainLastAmount).replace('.', ',');
+    syncSignButton('inputWalletAmount', 'btnWalletAmountSign');
+    updateInstallmentCalculation();
+    amountInput.focus();
+  }
+}
+
 function openAddWalletTxModal(defaultAccountId = null, defaultDate = null) {
   editingWalletTxId = null;
+  setWalletModalChainUI(false);
   const modal = document.getElementById('modalWalletTx');
   if (!modal) return;
 
@@ -5210,6 +5332,7 @@ function openEditWalletTxModal(txId) {
   if (!tx) return;
 
   editingWalletTxId = txId;
+  setWalletModalChainUI(false);
   const modal = document.getElementById('modalWalletTx');
   if (!modal) return;
 
@@ -5943,6 +6066,10 @@ function populateWalletAccountSelectors() {
 
 function handleWalletTxSubmit(e) {
   e.preventDefault();
+  if (walletChainMode && !editingWalletTxId) {
+    handleWalletChainDone();
+    return;
+  }
   const amountInput = document.getElementById('inputWalletAmount');
   const dateInput = document.getElementById('inputWalletTxDate');
   const timeInput = document.getElementById('inputWalletTxTime');
@@ -6198,6 +6325,245 @@ function handleWalletTxSubmit(e) {
 
   const modal = document.getElementById('modalWalletTx');
   if (modal) modal.close();
+}
+
+function commitCurrentWalletChainStep() {
+  const amountInput = document.getElementById('inputWalletAmount');
+  const dateInput = document.getElementById('inputWalletTxDate');
+  const timeInput = document.getElementById('inputWalletTxTime');
+  const noteInput = document.getElementById('inputWalletNote');
+  const fromSelect = document.getElementById('selectWalletFromAccount');
+  const toSelect = document.getElementById('selectWalletToAccount');
+  const errBox = document.getElementById('walletTxErrorMsg');
+  if (errBox) errBox.style.display = 'none';
+
+  const rawStr = String(amountInput ? amountInput.value : '').trim();
+  if (!rawStr) {
+    return { ok: false, empty: true };
+  }
+
+  const inputAmount = parseFloat(rawStr.replace(',', '.'));
+  if (isNaN(inputAmount) || inputAmount === 0 || !dateInput || !dateInput.value) {
+    if (errBox) {
+      errBox.textContent = 'Lütfen geçerli bir tutar ve tarih girin.';
+      errBox.style.display = 'block';
+    }
+    return { ok: false, empty: false };
+  }
+
+  const txTime = (timeInput ? timeInput.value : '').trim() || getCurrentTimeStr();
+  const fromAccountId = fromSelect ? fromSelect.value : '';
+  const toAccountId = currentTxType === 'transfer' && toSelect ? toSelect.value : '';
+
+  if (currentTxType === 'transfer' && fromAccountId === toAccountId) {
+    if (errBox) {
+      errBox.textContent = 'Kaynak ve hedef hesap aynı olamaz! Lütfen farklı bir hesap seçin.';
+      errBox.style.display = 'block';
+      errBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    return { ok: false, empty: false };
+  }
+
+  const isInstallment = document.getElementById('checkWalletIsInstallment')?.checked && currentTxType !== 'transfer';
+  const fromAcc = walletState.accounts.find(a => a.id === fromAccountId);
+
+  if (isInstallment) {
+    const countSelect = document.getElementById('selectWalletInstallmentCount');
+    const typeSelect = document.getElementById('selectWalletInstallmentAmountType');
+    const count = parseInt(countSelect?.value || '3');
+    const amountType = typeSelect?.value || 'total';
+    const totalAmount = amountType === 'total' ? inputAmount : Math.round(inputAmount * count * 100) / 100;
+    const sign = totalAmount < 0 ? -1 : 1;
+    const absTotal = Math.abs(totalAmount);
+    const absMonthly = Math.floor((absTotal / count) * 100) / 100;
+    const absRemainder = Math.round((absTotal - (absMonthly * count)) * 100) / 100;
+    const baseMonthly = absMonthly * sign;
+    const remainder = absRemainder * sign;
+    const installmentGroupId = 'inst_' + Date.now();
+    const installmentDates = getInstallmentDates(dateInput.value, count);
+
+    if (fromAcc) {
+      const todayStr = getTodayDateStr();
+      let dueAmount = 0;
+      for (let i = 1; i <= count; i++) {
+        if (installmentDates[i - 1] <= todayStr) {
+          dueAmount += (i === 1 ? Math.round((baseMonthly + remainder) * 100) / 100 : baseMonthly);
+        }
+      }
+      dueAmount = Math.round(dueAmount * 100) / 100;
+      if (currentTxType === 'expense') fromAcc.balance = Math.round((fromAcc.balance - dueAmount) * 100) / 100;
+      else if (currentTxType === 'income') fromAcc.balance = Math.round((fromAcc.balance + dueAmount) * 100) / 100;
+    }
+
+    const newTxs = [];
+    for (let i = 1; i <= count; i++) {
+      const instAmount = (i === 1 ? Math.round((baseMonthly + remainder) * 100) / 100 : baseMonthly);
+      newTxs.push({
+        id: 'wtx_' + Date.now() + '_' + i,
+        type: currentTxType,
+        amount: instAmount,
+        fromAccountId: fromAccountId,
+        toAccountId: '',
+        categoryId: selectedCategoryId,
+        subCategory: selectedSubCategoryId,
+        date: installmentDates[i - 1],
+        time: txTime,
+        note: noteInput ? noteInput.value.trim() : '',
+        installment: { groupId: installmentGroupId, current: i, total: count, totalAmount: totalAmount }
+      });
+    }
+    walletState.transactions.push(...newTxs);
+    walletState.transactions.sort(compareWalletTx);
+  } else {
+    const toAcc = currentTxType === 'transfer' ? walletState.accounts.find(a => a.id === toAccountId) : null;
+    const targetCreditAcc = (currentTxType === 'transfer' && toAcc && toAcc.type === 'credit') ? toAcc : null;
+    let assignedPeriodKey = '';
+    let assignedPeriodRange = '';
+    if (targetCreditAcc) {
+      const creditPeriodSelect = document.getElementById('selectWalletTxCreditPeriod');
+      const chosenKey = (creditPeriodSelect && creditPeriodSelect.value) ? creditPeriodSelect.value : '';
+      const periodData = getCreditCardPeriods(targetCreditAcc, dateInput.value);
+      const chosenPeriod = (periodData.periods || []).find(p => p.key === chosenKey || p.autoKey === chosenKey) ||
+                           (periodData.periods || []).find(p => p.key === periodData.defaultSelectedKey);
+      if (chosenPeriod) {
+        assignedPeriodKey = chosenPeriod.key;
+        assignedPeriodRange = chosenPeriod.rangeText;
+      }
+    }
+
+    const newTx = {
+      id: 'wtx_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      type: currentTxType,
+      amount: inputAmount,
+      fromAccountId: fromAccountId,
+      toAccountId: toAccountId,
+      categoryId: currentTxType !== 'transfer' ? selectedCategoryId : '',
+      subCategory: currentTxType !== 'transfer' ? selectedSubCategoryId : '',
+      date: dateInput.value,
+      time: txTime,
+      note: noteInput ? noteInput.value.trim() : '',
+      ...(assignedPeriodKey ? { periodKey: assignedPeriodKey, periodRange: assignedPeriodRange, periodVerifiedV2: true } : {})
+    };
+
+    if (fromAcc) {
+      if (currentTxType === 'expense' || currentTxType === 'transfer') fromAcc.balance -= inputAmount;
+      else if (currentTxType === 'income') fromAcc.balance += inputAmount;
+    }
+    if (currentTxType === 'transfer' && toAcc) {
+      toAcc.balance += inputAmount;
+    }
+
+    walletState.transactions.unshift(newTx);
+    walletState.transactions.sort(compareWalletTx);
+  }
+
+  syncCreditCardBalance(fromAccountId);
+  if (toAccountId) syncCreditCardBalance(toAccountId);
+  saveWalletState();
+  renderWalletUI();
+  refreshAccountDetailModal();
+
+  return {
+    ok: true,
+    stepInfo: {
+      type: currentTxType,
+      amount: inputAmount,
+      fromAccountId: fromAccountId,
+      toAccountId: toAccountId
+    }
+  };
+}
+
+function handleWalletChainNext() {
+  const res = commitCurrentWalletChainStep();
+  if (!res.ok) {
+    if (res.empty) {
+      const errBox = document.getElementById('walletTxErrorMsg');
+      if (errBox) {
+        errBox.textContent = 'Sonraki adıma geçmek için önce bu adımın tutarını girin.';
+        errBox.style.display = 'block';
+      }
+    }
+    return;
+  }
+
+  const step = res.stepInfo;
+  walletChainSteps.push(step);
+  walletChainLastAmount = step.amount;
+
+  // Bir sonraki adım için akıllı varsayılan hesap ve işlem türü:
+  // - Gelir (A) -> sonraki adım Transfer, kaynak hesap A
+  // - Transfer (A -> B) -> sonraki adım Gider (veya Transfer seçilirse kaynak B), varsayılan hesap B
+  // - Gider (B) -> sonraki adım Gider, varsayılan hesap B
+  const nextAccountId = (step.type === 'transfer' && step.toAccountId) ? step.toAccountId : step.fromAccountId;
+  const nextTxType = step.type === 'income' ? 'transfer' : 'expense';
+
+  setTxType(nextTxType);
+  populateWalletAccountSelectors();
+
+  const fromSelect = document.getElementById('selectWalletFromAccount');
+  const toSelect = document.getElementById('selectWalletToAccount');
+  if (fromSelect && walletState.accounts.some(a => a.id === nextAccountId)) {
+    fromSelect.value = nextAccountId;
+  }
+  if (toSelect && nextAccountId) {
+    const otherAcc = walletState.accounts.find(a => a.id !== nextAccountId);
+    if (otherAcc) toSelect.value = otherAcc.id;
+  }
+  renderSingleAccountCard(fromSelect ? fromSelect.value : nextAccountId);
+  updateTransferFlowCards();
+  if (typeof updateWalletTxCreditPeriodUI === 'function') {
+    updateWalletTxCreditPeriodUI();
+  }
+
+  // Form alanlarını yeni adım için temizle (tarih ve saat korunur)
+  const amountInput = document.getElementById('inputWalletAmount');
+  if (amountInput) {
+    amountInput.value = '';
+    syncSignButton('inputWalletAmount', 'btnWalletAmountSign');
+  }
+  const noteInput = document.getElementById('inputWalletNote');
+  if (noteInput) noteInput.value = '';
+  const chkInst = document.getElementById('checkWalletIsInstallment');
+  if (chkInst) chkInst.checked = false;
+  updateInstallmentCalculation();
+
+  // Başlık, özet ve önceki tutar çipini güncelle
+  const titleEl = document.getElementById('modalWalletTxTitle');
+  if (titleEl) titleEl.textContent = `Zincir İşlem • Adım ${walletChainSteps.length + 1}`;
+  renderWalletChainSummary();
+
+  const prevChip = document.getElementById('walletChainPrevAmountChip');
+  if (prevChip && walletChainLastAmount > 0) {
+    prevChip.textContent = `⚡ Önceki tutar: ${formatWalletTL(walletChainLastAmount)}`;
+    prevChip.style.display = 'inline-flex';
+  }
+
+  // Modalı en üste kaydır ve tutar alanına odaklan
+  const modalContent = document.querySelector('#modalWalletTx .modal-content');
+  if (modalContent) modalContent.scrollTop = 0;
+  if (amountInput) amountInput.focus();
+}
+
+function handleWalletChainDone() {
+  const res = commitCurrentWalletChainStep();
+  if (!res.ok) {
+    if (res.empty && walletChainSteps.length > 0) {
+      // Önceki adımlar zaten kaydedildi, son ekran boşsa doğrudan kapat
+      closeWalletTxModal();
+      return;
+    }
+    if (res.empty) {
+      const errBox = document.getElementById('walletTxErrorMsg');
+      if (errBox) {
+        errBox.textContent = 'Kaydetmek için en az bir işlem tutarı girin.';
+        errBox.style.display = 'block';
+      }
+    }
+    return;
+  }
+  walletChainSteps.push(res.stepInfo);
+  closeWalletTxModal();
 }
 
 function deleteWalletTx(txId) {
@@ -8376,3 +8742,783 @@ function renderBordroCharts() {
   );
 }
 window.renderBordroCharts = renderBordroCharts;
+
+/* ============================================================================
+ * HIZLI VERİ GİRİŞİ HUB'I:
+ * 1) Tek Satır / Sesli Akıllı Giriş
+ * 2) Tek Dokunuşlu Hızlı Şablonlar (Favori Çipler)
+ * 3) Banka SMS / Bildirim Ayrıştırıcı & Yapıştırıcı
+ * ============================================================================ */
+
+const DEFAULT_QUICK_TEMPLATES = [
+  { id: 'qtpl_coffee', icon: '☕', label: 'Kahve', type: 'expense', amount: 90, categoryId: 'cat_food', subCategory: 'Kafe / Kahve', accountId: 'acc_credit' },
+  { id: 'qtpl_bread', icon: '🥖', label: 'Fırın / Ekmek', type: 'expense', amount: 30, categoryId: 'cat_market', subCategory: 'Fırın', accountId: 'acc_cash' },
+  { id: 'qtpl_market', icon: '🛒', label: 'Market', type: 'expense', amount: 0, categoryId: 'cat_market', subCategory: '', accountId: 'acc_credit' },
+  { id: 'qtpl_fuel', icon: '⛽', label: 'Akaryakıt', type: 'expense', amount: 0, categoryId: 'cat_transport', subCategory: 'Benzin / Motorin', accountId: 'acc_credit' }
+];
+
+let lastQuickSavedTxId = null;
+let quickToastTimer = null;
+let activeQuickSpeechRecognition = null;
+
+function ensureQuickTemplates() {
+  if (!walletState) loadWalletState();
+  if (!Array.isArray(walletState.quickTemplates)) {
+    walletState.quickTemplates = JSON.parse(JSON.stringify(DEFAULT_QUICK_TEMPLATES));
+    saveWalletState();
+  }
+  return walletState.quickTemplates;
+}
+
+function normalizeTrText(str) {
+  return String(str || '')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i')
+    .replace(/İ/g, 'i')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .trim();
+}
+
+function parseTrNumberText(raw) {
+  if (!raw) return 0;
+  let s = String(raw).trim().replace(/\s+/g, '');
+  // Hem nokta hem virgül varsa: 1.250,50 -> 1250.50 veya 1,250.50 -> 1250.50
+  if (s.includes('.') && s.includes(',')) {
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      s = s.replace(/,/g, '');
+    }
+  } else if (s.includes(',')) {
+    s = s.replace(',', '.');
+  } else if (s.includes('.')) {
+    // 1.250 gibi binlik ayracı mı yoksa 12.50 ondalık mı?
+    const parts = s.split('.');
+    if (parts.length === 2 && parts[1].length === 3 && parts[0].length <= 3) {
+      s = parts[0] + parts[1];
+    }
+  }
+  const val = parseFloat(s);
+  return isNaN(val) ? 0 : Math.round(val * 100) / 100;
+}
+
+function parseSmartExpenseText(rawText) {
+  if (!walletState) loadWalletState();
+  const original = String(rawText || '').trim();
+  const lower = original.toLocaleLowerCase('tr-TR');
+  const norm = normalizeTrText(original);
+
+  // 1. Tür tahmini (gelir / transfer / gider)
+  let type = 'expense';
+  if (/(maas|gelir|iade|prim|ikramiye|yatti|harclik|temettu|kira geliri|satis geliri)/.test(norm)) {
+    type = 'income';
+  } else if (/(transfer|havale|eft|cektim|aktardim|atm'den|atmden)/.test(norm)) {
+    type = 'transfer';
+  }
+
+  // 2. Tarih tahmini
+  let date = getTodayDateStr();
+  const dateMatch = original.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/);
+  if (dateMatch) {
+    let d = parseInt(dateMatch[1], 10);
+    let m = parseInt(dateMatch[2], 10);
+    let y = parseInt(dateMatch[3], 10);
+    if (y < 100) y += 2000;
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  } else if (/\bdun\b/.test(norm)) {
+    const dt = new Date();
+    dt.setDate(dt.getDate() - 1);
+    date = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  } else if (/evvelsi gun|onceki gun/.test(norm)) {
+    const dt = new Date();
+    dt.setDate(dt.getDate() - 2);
+    date = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+
+  // 3. Saat tahmini
+  let time = getCurrentTimeStr();
+  const timeMatch = original.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  if (timeMatch) {
+    time = `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`;
+  }
+
+  // 4. Tutar tahmini (önce TL/₺/lira/TRY yanındaki sayıyı ara, yoksa en mantıklı sayıyı al)
+  let amount = 0;
+  let cleanedForAmount = original
+    .replace(/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/g, ' ')
+    .replace(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g, ' ')
+    .replace(/\b\d{4}\s*(nolu|numarali|sonu|ile biten)/gi, ' ')
+    .replace(/\*+\d{4}/g, ' ');
+
+  const currMatch = cleanedForAmount.match(/(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:tl|₺|try|lira)\b/i)
+    || cleanedForAmount.match(/(?:tl|₺|try)\s*(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/i);
+  if (currMatch) {
+    amount = parseTrNumberText(currMatch[1]);
+  } else {
+    const numMatches = cleanedForAmount.match(/\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?/g);
+    if (numMatches && numMatches.length > 0) {
+      // Yıl (2024-2030) veya 4 haneli kart sonu gibi olmayan ilk tutarı al
+      for (const nm of numMatches) {
+        const val = parseTrNumberText(nm);
+        if (val > 0) {
+          amount = val;
+          break;
+        }
+      }
+    }
+  }
+
+  // 5. Hesap tahmini
+  let accountId = walletState.accounts[0] ? walletState.accounts[0].id : '';
+  let matchedAccount = null;
+
+  // Önce kullanıcının kendi hesap adlarıyla birebir kelime eşleştir
+  for (const acc of walletState.accounts) {
+    const accNorm = normalizeTrText(acc.name);
+    const accWords = accNorm.split(/[\s()/,-]+/).filter(w => w.length >= 3);
+    if (accWords.some(w => norm.includes(w))) {
+      matchedAccount = acc;
+      break;
+    }
+  }
+  // Genel anahtar kelimelerle hesap türü eşleştir
+  if (!matchedAccount) {
+    if (/(kredi|kart|card|visa|mastercard|troy|bonus|maximum|world|axess|paraf|pos)/.test(norm)) {
+      matchedAccount = walletState.accounts.find(a => a.type === 'credit');
+    } else if (/(nakit|cuzdan|elden|cash)/.test(norm)) {
+      matchedAccount = walletState.accounts.find(a => a.type === 'cash');
+    } else if (/(banka|vadesiz|hesap|iban|havale|eft)/.test(norm)) {
+      matchedAccount = walletState.accounts.find(a => a.type === 'bank');
+    } else if (/(birikim|altin|doviz|yatirim)/.test(norm)) {
+      matchedAccount = walletState.accounts.find(a => a.type === 'savings');
+    }
+  }
+  if (matchedAccount) {
+    accountId = matchedAccount.id;
+  }
+
+  // 6. Kategori & Alt Başlık tahmini
+  const catList = (walletState.categories && walletState.categories[type]) ? walletState.categories[type] : [];
+  let categoryId = catList[0] ? catList[0].id : '';
+  let subCategory = '';
+
+  if (type !== 'transfer' && catList.length > 0) {
+    let found = false;
+    // Önce alt başlık eşleştirme (en spesifik)
+    for (const cat of catList) {
+      const subs = Array.isArray(cat.subcategories) ? cat.subcategories : [];
+      for (const sub of subs) {
+        const subNorm = normalizeTrText(sub);
+        const subTokens = subNorm.split(/[\s/,&-]+/).filter(w => w.length >= 3);
+        if (norm.includes(subNorm) || subTokens.some(t => norm.includes(t))) {
+          categoryId = cat.id;
+          subCategory = sub;
+          found = true;
+          break;
+        }
+      }
+      if (found) break;
+    }
+
+    // Kategori adı eşleştirme
+    if (!found) {
+      for (const cat of catList) {
+        const catTokens = normalizeTrText(cat.name).split(/[\s/,&-]+/).filter(w => w.length >= 3);
+        if (catTokens.some(t => norm.includes(t))) {
+          categoryId = cat.id;
+          found = true;
+          break;
+        }
+      }
+    }
+
+    // Yaygın Türkçe marka / anahtar kelime sözlüğü
+    if (!found && type === 'expense') {
+      const keywordMap = [
+        { re: /(migros|bim|a101|sok|carrefour|file|macro|hakmar|tarim kredi|market|bakkal|ekmek|firin|kasap|manav|sut|yumurta|gida)/, catId: 'cat_market' },
+        { re: /(kahve|starbucks|espresso|kafe|cafe|yemek|restoran|lokanta|burger|pizza|doner|kebap|yemeksepeti|getir|trendyol yemek|simit|cay)/, catId: 'cat_food' },
+        { re: /(elektrik|dogalgaz|su fatura|internet|turkcell|vodafone|turk telekom|aidat|fatura|igdas|iski|bedas|enerjisa)/, catId: 'cat_bills' },
+        { re: /(benzin|motorin|mazot|lpg|akaryakit|shell|opet|bp|petrol|total|aytemiz|taksi|uber|otobus|metro|istanbulkart|ankarakart|otopark|hgs|ogs|otoyol)/, catId: 'cat_transport' },
+        { re: /(giyim|ayakkabi|lcw|zara|hm|koton|defacto|trendyol|hepsiburada|amazon|n11|elektronik|teknosa|mediamarkt|kozmetik|gratis|watsons)/, catId: 'cat_shopping' },
+        { re: /(kira|tadilat|tamirat|mobilya|ikea|koctas|bauhaus)/, catId: 'cat_home' },
+        { re: /(eczane|ilac|hastane|doktor|muayene|dis|saglik|klinik)/, catId: 'cat_health' },
+        { re: /(sinema|tiyatro|netflix|spotify|youtube|disney|exxen|blu|tatil|otel|bilet|eglence)/, catId: 'cat_fun' }
+      ];
+      for (const item of keywordMap) {
+        if (item.re.test(norm) && catList.some(c => c.id === item.catId)) {
+          categoryId = item.catId;
+          break;
+        }
+      }
+    }
+  }
+
+  // 7. İşyeri / Not temizleme
+  let note = original;
+  // Banka SMS kalıbı: "... MİGROS işyerinde ..." veya "... firmasından ..."
+  const merchantMatch = original.match(/(?:kartinizla|kartınızla|hesabinizdan|hesabınızdan)\s+([A-Za-zÇĞİÖŞÜçğıöşü0-9\s.&'-]{2,40}?)\s+(?:isyerinde|işyerinde|firmasinda|firmasında|noktasinda|noktasında|pos)/i)
+    || original.match(/([A-Za-zÇĞİÖŞÜçğıöşü0-9\s.&'-]{2,35}?)\s+(?:isyerinde|işyerinde|firmasinda|firmasında)/i);
+  if (merchantMatch && merchantMatch[1]) {
+    note = merchantMatch[1].trim();
+  } else {
+    // Serbest metinden tutar ve "tl/lira/kart/nakit" gibi kelimeleri temizle
+    const cleanedNote = original
+      .replace(/(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:tl|₺|try|lira)?/gi, ' ')
+      .replace(/\b(kredi karti|kredi kartı|kartla|kart|nakit|banka|hesap|bugun|bugün|dun|dün)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleanedNote.length >= 2) {
+      note = cleanedNote.charAt(0).toLocaleUpperCase('tr-TR') + cleanedNote.slice(1);
+    }
+  }
+
+  return {
+    raw: original,
+    type,
+    amount,
+    date,
+    time,
+    accountId,
+    categoryId,
+    subCategory,
+    note
+  };
+}
+
+function openWalletTxModalWithParsed(parsed) {
+  if (!parsed) return;
+  openAddWalletTxModal(parsed.accountId || null, parsed.date || null);
+  setTxType(parsed.type || 'expense');
+
+  const timeInput = document.getElementById('inputWalletTxTime');
+  if (timeInput && parsed.time) timeInput.value = parsed.time;
+
+  const amountInput = document.getElementById('inputWalletAmount');
+  if (amountInput) {
+    amountInput.value = parsed.amount > 0 ? String(parsed.amount).replace('.', ',') : '';
+    syncSignButton('inputWalletAmount', 'btnWalletAmountSign');
+    updateInstallmentCalculation();
+  }
+
+  if (parsed.accountId) {
+    const fromSelect = document.getElementById('selectWalletFromAccount');
+    if (fromSelect && walletState.accounts.some(a => a.id === parsed.accountId)) {
+      fromSelect.value = parsed.accountId;
+      if (typeof renderSingleAccountCard === 'function') renderSingleAccountCard(parsed.accountId);
+      if (typeof updateTransferFlowCards === 'function') updateTransferFlowCards();
+    }
+  }
+
+  if (parsed.type !== 'transfer' && parsed.categoryId) {
+    selectedCategoryId = parsed.categoryId;
+    selectedSubCategoryId = parsed.subCategory || '';
+    if (typeof renderWalletCategoryGrid === 'function') renderWalletCategoryGrid();
+    if (typeof renderWalletSubCategoryGrid === 'function') renderWalletSubCategoryGrid();
+  }
+
+  const noteInput = document.getElementById('inputWalletNote');
+  if (noteInput) noteInput.value = parsed.note || '';
+
+  // Tutar boşsa doğrudan tutar kutusuna odaklan
+  if (!parsed.amount && amountInput) {
+    setTimeout(() => amountInput.focus(), 80);
+  }
+}
+
+function handleQuickSmartSubmit() {
+  const input = document.getElementById('inputQuickSmartText');
+  if (!input) return;
+  const text = input.value.trim();
+  if (!text) {
+    openAddWalletTxModal();
+    return;
+  }
+  const parsed = parseSmartExpenseText(text);
+  input.value = '';
+  openWalletTxModalWithParsed(parsed);
+}
+
+// --- 1. SESLİ GİRİŞ (Web Speech API - Türkçe) ---
+function showQuickVoiceStatus(msg, isError = false) {
+  const box = document.getElementById('quickVoiceStatus');
+  if (!box) return;
+  if (!msg) {
+    box.style.display = 'none';
+    box.textContent = '';
+    return;
+  }
+  box.textContent = msg;
+  box.className = 'quick-voice-status' + (isError ? ' is-error' : '');
+  box.style.display = 'block';
+}
+
+function toggleQuickVoiceInput() {
+  const btn = document.getElementById('btnQuickVoice');
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  if (!SpeechRecognition) {
+    showQuickVoiceStatus('⚠️ Bu cihaz/tarayıcı sesli girişi desteklemiyor. Metin kutusuna yazabilirsiniz.', true);
+    setTimeout(() => showQuickVoiceStatus(''), 4000);
+    return;
+  }
+
+  if (activeQuickSpeechRecognition) {
+    try { activeQuickSpeechRecognition.stop(); } catch (e) {}
+    activeQuickSpeechRecognition = null;
+    if (btn) btn.classList.remove('listening');
+    showQuickVoiceStatus('');
+    return;
+  }
+
+  try {
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'tr-TR';
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    activeQuickSpeechRecognition = recognition;
+
+    if (btn) btn.classList.add('listening');
+    showQuickVoiceStatus('🎙️ Dinleniyor... Örn: "Migros 450 kredi kartı"');
+
+    let finalTranscript = '';
+
+    recognition.onresult = (event) => {
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const t = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          finalTranscript += t + ' ';
+        } else {
+          interim += t;
+        }
+      }
+      const input = document.getElementById('inputQuickSmartText');
+      if (input) input.value = (finalTranscript + interim).trim();
+    };
+
+    recognition.onerror = (event) => {
+      if (btn) btn.classList.remove('listening');
+      activeQuickSpeechRecognition = null;
+      const errMap = {
+        'not-allowed': 'Mikrofon izni verilmedi. Lütfen tarayıcı/uygulama ayarlarından izin verin.',
+        'no-speech': 'Ses algılanamadı. Tekrar deneyin.',
+        'network': 'Ses tanıma için internet bağlantısı gerekiyor.'
+      };
+      showQuickVoiceStatus('⚠️ ' + (errMap[event.error] || 'Sesli giriş başlatılamadı.'), true);
+      setTimeout(() => showQuickVoiceStatus(''), 4000);
+    };
+
+    recognition.onend = () => {
+      if (btn) btn.classList.remove('listening');
+      activeQuickSpeechRecognition = null;
+      const input = document.getElementById('inputQuickSmartText');
+      const spoken = (finalTranscript || (input ? input.value : '')).trim();
+      if (spoken) {
+        showQuickVoiceStatus('');
+        const parsed = parseSmartExpenseText(spoken);
+        if (input) input.value = '';
+        openWalletTxModalWithParsed(parsed);
+      } else {
+        showQuickVoiceStatus('');
+      }
+    };
+
+    recognition.start();
+  } catch (err) {
+    if (btn) btn.classList.remove('listening');
+    activeQuickSpeechRecognition = null;
+    showQuickVoiceStatus('⚠️ Sesli giriş başlatılamadı.', true);
+    setTimeout(() => showQuickVoiceStatus(''), 3500);
+  }
+}
+
+// --- TEK TIKLA DOĞRUDAN KAYDET + GERİ AL TOAST ---
+function saveQuickWalletTransaction(txData) {
+  if (!walletState) loadWalletState();
+  const amount = Number(txData.amount) || 0;
+  if (amount <= 0) return null;
+
+  const type = txData.type || 'expense';
+  const fromAcc = walletState.accounts.find(a => a.id === txData.accountId) || walletState.accounts[0];
+  if (!fromAcc) return null;
+
+  const newTx = {
+    id: 'wtx_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    type,
+    amount,
+    fromAccountId: fromAcc.id,
+    toAccountId: '',
+    categoryId: txData.categoryId || '',
+    subCategory: txData.subCategory || '',
+    date: txData.date || getTodayDateStr(),
+    time: txData.time || getCurrentTimeStr(),
+    note: txData.note || ''
+  };
+
+  walletState.transactions.push(newTx);
+
+  if (type === 'expense') {
+    fromAcc.balance = Math.round((fromAcc.balance - amount) * 100) / 100;
+  } else if (type === 'income') {
+    fromAcc.balance = Math.round((fromAcc.balance + amount) * 100) / 100;
+  }
+
+  if (typeof autoSyncCreditCardBalances === 'function') {
+    autoSyncCreditCardBalances(true);
+  }
+
+  saveWalletState();
+  renderWalletUI();
+
+  lastQuickSavedTxId = newTx.id;
+  const label = newTx.note || 'İşlem';
+  const sign = type === 'income' ? '+' : '-';
+  showWalletQuickToast(`✅ ${label} (${sign}${formatWalletTL(amount)}) kaydedildi`, true);
+  return newTx;
+}
+
+function showWalletQuickToast(message, showUndo = false) {
+  const toast = document.getElementById('walletQuickToast');
+  const msgEl = document.getElementById('walletQuickToastMsg');
+  const undoBtn = document.getElementById('walletQuickToastUndoBtn');
+  if (!toast || !msgEl) return;
+
+  msgEl.textContent = message;
+  if (undoBtn) undoBtn.style.display = showUndo ? 'inline-flex' : 'none';
+  toast.style.display = 'flex';
+  toast.classList.add('is-visible');
+
+  if (quickToastTimer) clearTimeout(quickToastTimer);
+  quickToastTimer = setTimeout(() => {
+    toast.classList.remove('is-visible');
+    setTimeout(() => {
+      if (!toast.classList.contains('is-visible')) {
+        toast.style.display = 'none';
+      }
+    }, 220);
+  }, 5000);
+}
+
+function undoLastQuickWalletTx() {
+  if (!lastQuickSavedTxId || !walletState) return;
+  const idx = walletState.transactions.findIndex(t => t.id === lastQuickSavedTxId);
+  if (idx === -1) return;
+
+  const tx = walletState.transactions[idx];
+  const acc = walletState.accounts.find(a => a.id === tx.fromAccountId);
+  if (acc) {
+    if (tx.type === 'expense') {
+      acc.balance = Math.round((acc.balance + tx.amount) * 100) / 100;
+    } else if (tx.type === 'income') {
+      acc.balance = Math.round((acc.balance - tx.amount) * 100) / 100;
+    }
+  }
+
+  walletState.transactions.splice(idx, 1);
+  lastQuickSavedTxId = null;
+
+  if (typeof autoSyncCreditCardBalances === 'function') {
+    autoSyncCreditCardBalances(true);
+  }
+
+  saveWalletState();
+  renderWalletUI();
+  showWalletQuickToast('↩️ Son hızlı işlem geri alındı', false);
+}
+
+// --- 2. TEK DOKUNUŞLU HIZLI ŞABLONLAR (FAVORİ ÇİPLER) ---
+function renderQuickTemplatesStrip() {
+  const strip = document.getElementById('quickTemplatesStrip');
+  if (!strip) return;
+  const templates = ensureQuickTemplates();
+
+  let html = '';
+  templates.forEach(tpl => {
+    const hasAmt = Number(tpl.amount) > 0;
+    const amtText = hasAmt ? `<span class="qtpl-amt">${formatWalletTL(tpl.amount)}</span>` : '';
+    const typeClass = tpl.type === 'income' ? ' is-income' : '';
+    html += `
+      <button type="button" class="quick-tpl-chip${typeClass}" onclick="triggerQuickTemplate('${tpl.id}')" title="${hasAmt ? 'Tek tıkla anında kaydet' : 'Tutar girerek hızlı kaydet'}">
+        <span class="qtpl-icon">${tpl.icon || '⚡'}</span>
+        <span class="qtpl-label">${escapeHtml(tpl.label)}</span>
+        ${amtText}
+      </button>
+    `;
+  });
+
+  html += `
+    <button type="button" class="quick-tpl-chip quick-tpl-add-btn" onclick="openQuickTemplateModal()" title="Hızlı Şablon Ekle / Düzenle">
+      <span>＋</span>
+      <span>Şablon</span>
+    </button>
+  `;
+
+  strip.innerHTML = html;
+}
+
+function triggerQuickTemplate(tplId) {
+  const templates = ensureQuickTemplates();
+  const tpl = templates.find(t => t.id === tplId);
+  if (!tpl) return;
+
+  if (Number(tpl.amount) > 0) {
+    saveQuickWalletTransaction({
+      type: tpl.type || 'expense',
+      amount: Number(tpl.amount),
+      accountId: tpl.accountId,
+      categoryId: tpl.categoryId,
+      subCategory: tpl.subCategory || '',
+      note: tpl.label
+    });
+  } else {
+    openWalletTxModalWithParsed({
+      type: tpl.type || 'expense',
+      amount: 0,
+      date: getTodayDateStr(),
+      time: getCurrentTimeStr(),
+      accountId: tpl.accountId,
+      categoryId: tpl.categoryId,
+      subCategory: tpl.subCategory || '',
+      note: tpl.label
+    });
+  }
+}
+
+function openQuickTemplateModal() {
+  const modal = document.getElementById('modalQuickTemplate');
+  if (!modal) return;
+
+  const iconEl = document.getElementById('inputQuickTplIcon');
+  const labelEl = document.getElementById('inputQuickTplLabel');
+  const typeEl = document.getElementById('selectQuickTplType');
+  const amtEl = document.getElementById('inputQuickTplAmount');
+  const errEl = document.getElementById('quickTplErrorMsg');
+
+  if (iconEl) iconEl.value = '☕';
+  if (labelEl) labelEl.value = '';
+  if (typeEl) typeEl.value = 'expense';
+  if (amtEl) amtEl.value = '';
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+
+  populateQuickTplCategories();
+  populateQuickTplAccounts();
+  renderQuickTplManageList();
+  modal.showModal();
+}
+
+function populateQuickTplCategories() {
+  const typeEl = document.getElementById('selectQuickTplType');
+  const catEl = document.getElementById('selectQuickTplCategory');
+  if (!typeEl || !catEl || !walletState) return;
+  const list = (walletState.categories && walletState.categories[typeEl.value]) || [];
+  catEl.innerHTML = list.map(c => `<option value="${c.id}">${c.icon || '📁'} ${escapeHtml(c.name)}</option>`).join('');
+}
+
+function populateQuickTplAccounts() {
+  const accEl = document.getElementById('selectQuickTplAccount');
+  if (!accEl || !walletState) return;
+  accEl.innerHTML = walletState.accounts.map(a => `<option value="${a.id}">${a.icon || '💳'} ${escapeHtml(a.name)}</option>`).join('');
+}
+
+function renderQuickTplManageList() {
+  const box = document.getElementById('quickTplManageList');
+  if (!box) return;
+  const templates = ensureQuickTemplates();
+
+  if (templates.length === 0) {
+    box.innerHTML = '<div style="font-size:0.85rem;color:var(--text-dim);padding:8px 0;">Henüz kayıtlı şablon yok.</div>';
+    return;
+  }
+
+  box.innerHTML = templates.map(tpl => {
+    const amtLabel = Number(tpl.amount) > 0 ? formatWalletTL(tpl.amount) : 'Tutar sor';
+    return `
+      <div class="quick-tpl-manage-item">
+        <div class="quick-tpl-manage-left">
+          <span class="quick-tpl-manage-icon">${tpl.icon || '⚡'}</span>
+          <div>
+            <div class="quick-tpl-manage-name">${escapeHtml(tpl.label)}</div>
+            <div class="quick-tpl-manage-sub">${tpl.type === 'income' ? 'Gelir' : 'Gider'} • ${amtLabel}</div>
+          </div>
+        </div>
+        <button type="button" class="btn-quick-tpl-del" onclick="deleteQuickTemplate('${tpl.id}')" title="Şablonu Sil">Sil</button>
+      </div>
+    `;
+  }).join('');
+}
+
+function handleQuickTemplateSubmit(e) {
+  e.preventDefault();
+  const icon = (document.getElementById('inputQuickTplIcon')?.value || '⚡').trim() || '⚡';
+  const label = (document.getElementById('inputQuickTplLabel')?.value || '').trim();
+  const type = document.getElementById('selectQuickTplType')?.value || 'expense';
+  const rawAmt = (document.getElementById('inputQuickTplAmount')?.value || '').trim();
+  const categoryId = document.getElementById('selectQuickTplCategory')?.value || '';
+  const accountId = document.getElementById('selectQuickTplAccount')?.value || '';
+  const errEl = document.getElementById('quickTplErrorMsg');
+
+  if (!label) {
+    if (errEl) { errEl.textContent = 'Lütfen bir şablon adı girin.'; errEl.style.display = 'block'; }
+    return;
+  }
+
+  const amount = rawAmt ? parseTrNumberText(rawAmt) : 0;
+  const templates = ensureQuickTemplates();
+  templates.push({
+    id: 'qtpl_' + Date.now(),
+    icon,
+    label,
+    type,
+    amount: amount > 0 ? amount : 0,
+    categoryId,
+    subCategory: '',
+    accountId
+  });
+
+  saveWalletState();
+  renderQuickTemplatesStrip();
+  renderQuickTplManageList();
+
+  const labelEl = document.getElementById('inputQuickTplLabel');
+  const amtEl = document.getElementById('inputQuickTplAmount');
+  if (labelEl) labelEl.value = '';
+  if (amtEl) amtEl.value = '';
+  if (errEl) errEl.style.display = 'none';
+}
+
+function deleteQuickTemplate(tplId) {
+  const templates = ensureQuickTemplates();
+  walletState.quickTemplates = templates.filter(t => t.id !== tplId);
+  saveWalletState();
+  renderQuickTemplatesStrip();
+  renderQuickTplManageList();
+}
+
+// --- 3. BANKA SMS / BİLDİRİM YAPIŞTIRICI ---
+function openSmsImportModal() {
+  const modal = document.getElementById('modalSmsImport');
+  if (!modal) return;
+  const ta = document.getElementById('textareaSmsImport');
+  const prev = document.getElementById('smsImportPreviewBox');
+  const err = document.getElementById('smsImportErrorMsg');
+  if (ta) ta.value = '';
+  if (prev) { prev.style.display = 'none'; prev.innerHTML = ''; }
+  if (err) { err.style.display = 'none'; err.textContent = ''; }
+  modal.showModal();
+  if (ta) setTimeout(() => ta.focus(), 80);
+}
+
+async function pasteFromClipboardToSms() {
+  const ta = document.getElementById('textareaSmsImport');
+  const err = document.getElementById('smsImportErrorMsg');
+  if (!ta) return;
+
+  if (!navigator.clipboard || !navigator.clipboard.readText) {
+    if (err) {
+      err.textContent = 'Pano erişimi desteklenmiyor. Metin kutusuna uzun basıp Yapıştır diyebilirsiniz.';
+      err.style.display = 'block';
+    }
+    return;
+  }
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) {
+      ta.value = text;
+      if (err) err.style.display = 'none';
+      updateSmsImportPreview();
+    } else if (err) {
+      err.textContent = 'Panoda metin bulunamadı.';
+      err.style.display = 'block';
+    }
+  } catch (e) {
+    if (err) {
+      err.textContent = 'Pano izni verilmedi. Metin kutusuna uzun basıp Yapıştır diyebilirsiniz.';
+      err.style.display = 'block';
+    }
+  }
+}
+
+function updateSmsImportPreview() {
+  const ta = document.getElementById('textareaSmsImport');
+  const prev = document.getElementById('smsImportPreviewBox');
+  const err = document.getElementById('smsImportErrorMsg');
+  if (!ta || !prev) return;
+
+  const text = ta.value.trim();
+  if (!text) {
+    prev.style.display = 'none';
+    prev.innerHTML = '';
+    return;
+  }
+
+  const parsed = parseSmartExpenseText(text);
+  const acc = walletState.accounts.find(a => a.id === parsed.accountId);
+  const catList = (walletState.categories && walletState.categories[parsed.type]) || [];
+  const cat = catList.find(c => c.id === parsed.categoryId);
+
+  if (err) err.style.display = 'none';
+  prev.style.display = 'block';
+  prev.innerHTML = `
+    <div class="sms-prev-title">✨ Algılanan İşlem Özeti</div>
+    <div class="sms-prev-grid">
+      <div><span>Tutar:</span> <strong>${parsed.amount > 0 ? formatWalletTL(parsed.amount) : 'Bulunamadı'}</strong></div>
+      <div><span>Tür:</span> <strong>${parsed.type === 'income' ? '🟢 Gelir' : parsed.type === 'transfer' ? '🔵 Transfer' : '🔴 Gider'}</strong></div>
+      <div><span>Hesap:</span> <strong>${acc ? (acc.icon + ' ' + escapeHtml(acc.name)) : '-'}</strong></div>
+      <div><span>Kategori:</span> <strong>${cat ? (cat.icon + ' ' + escapeHtml(cat.name)) : '-'}</strong></div>
+      <div><span>Tarih:</span> <strong>${parsed.date} ${parsed.time}</strong></div>
+      <div><span>Açıklama:</span> <strong>${escapeHtml(parsed.note || '-')}</strong></div>
+    </div>
+  `;
+}
+
+function applySmsToWalletForm() {
+  const ta = document.getElementById('textareaSmsImport');
+  const err = document.getElementById('smsImportErrorMsg');
+  if (!ta) return;
+  const text = ta.value.trim();
+  if (!text) {
+    if (err) { err.textContent = 'Lütfen önce bir SMS veya bildirim metni yapıştırın.'; err.style.display = 'block'; }
+    return;
+  }
+  const parsed = parseSmartExpenseText(text);
+  closeModal('modalSmsImport');
+  openWalletTxModalWithParsed(parsed);
+}
+
+function saveSmsDirectly() {
+  const ta = document.getElementById('textareaSmsImport');
+  const err = document.getElementById('smsImportErrorMsg');
+  if (!ta) return;
+  const text = ta.value.trim();
+  if (!text) {
+    if (err) { err.textContent = 'Lütfen önce bir SMS veya bildirim metni yapıştırın.'; err.style.display = 'block'; }
+    return;
+  }
+  const parsed = parseSmartExpenseText(text);
+  if (!parsed.amount || parsed.amount <= 0) {
+    if (err) { err.textContent = 'Metinde tutar bulunamadı. "Formda Düzenle" ile tutarı elle girebilirsiniz.'; err.style.display = 'block'; }
+    return;
+  }
+  closeModal('modalSmsImport');
+  saveQuickWalletTransaction(parsed);
+}
+
+window.handleQuickSmartSubmit = handleQuickSmartSubmit;
+window.toggleQuickVoiceInput = toggleQuickVoiceInput;
+window.triggerQuickTemplate = triggerQuickTemplate;
+window.openQuickTemplateModal = openQuickTemplateModal;
+window.populateQuickTplCategories = populateQuickTplCategories;
+window.handleQuickTemplateSubmit = handleQuickTemplateSubmit;
+window.deleteQuickTemplate = deleteQuickTemplate;
+window.openSmsImportModal = openSmsImportModal;
+window.pasteFromClipboardToSms = pasteFromClipboardToSms;
+window.updateSmsImportPreview = updateSmsImportPreview;
+window.applySmsToWalletForm = applySmsToWalletForm;
+window.saveSmsDirectly = saveSmsDirectly;
+window.undoLastQuickWalletTx = undoLastQuickWalletTx;

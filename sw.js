@@ -1,5 +1,5 @@
 // %100 Çevrimdışı (Offline-First) Service Worker
-const CACHE_NAME = 'aile-finansi-offline-v53';
+const CACHE_NAME = 'aile-finansi-offline-v54';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
