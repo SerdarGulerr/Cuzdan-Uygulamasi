@@ -421,7 +421,11 @@ function renderWalletUI(options = {}) {
 
     // 2.5. Hızlı Şablonlar Şeridini Güncelle
     if (typeof renderQuickTemplatesStrip === 'function') {
-      renderQuickTemplatesStrip();
+      try {
+        renderQuickTemplatesStrip();
+      } catch (err) {
+        console.error('renderQuickTemplatesStrip hatası:', err);
+      }
     }
 
     // 3. Aktif Alt Görünümü Render Et
@@ -9230,6 +9234,16 @@ function undoLastQuickWalletTx() {
   saveWalletState();
   renderWalletUI();
   showWalletQuickToast('↩️ Son hızlı işlem geri alındı', false);
+}
+
+// --- HTML Güvenlik Yardımcıları ---
+function escapeHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 // --- 2. TEK DOKUNUŞLU HIZLI ŞABLONLAR (FAVORİ ÇİPLER) ---
